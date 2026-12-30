@@ -21,7 +21,12 @@ const approach = [
   [0.742, 0.635],
   [0.73, 0.61],
 ]
-export const crop = [0.836, 0.88, 0.904, 0.9, 0.935, 0.94, 0.93]
+const crop = [0.836, 0.88, 0.904, 0.9, 0.935, 0.94, 0.93]
+export function cropAnchor(i, aspect) {
+  if (document.documentElement.dataset.theme === 'light')
+    return Math.min(1, 0.5 + ((crop[i] - 0.5) * 7.8) / Math.max(0.01, 16 - aspect * 9))
+  return aspect < 1.16 ? crop[i] : 0.69
+}
 // Screen-space constraints on a single 3D spline. Point 8 is the travelling light.
 // The camera and the spline are both functions of scroll, including on the return trip.
 const rails = [
@@ -157,7 +162,7 @@ function filament(canvas) {
     const at = (j, k, n) => {
       if (k === 8 && j === 6 && astana) return (n ? 1 - astana.y : 1 + astana.x) * 0.5
       const v = rails[j][k][n]
-      const anchor = W / H < 1.16 ? crop[j] : 0.69
+      const anchor = cropAnchor(j, W / H)
       return n ? (v * h - (h - H) * 0.5) / H : (v * w - (w - W) * anchor) / W
     }
     path.points.forEach((p, k) => {
@@ -310,7 +315,7 @@ async function loadImage(src) {
   await image.decode()
   return image
 }
-export async function createJourney(canvas, overlay, sections, lost) {
+export async function createJourney(canvas, overlay, sections, lost, advance) {
   const gl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: true,
@@ -339,7 +344,7 @@ export async function createJourney(canvas, overlay, sections, lost) {
       W = innerWidth
       H = innerHeight
     }
-    const dpi = Math.min(devicePixelRatio, lite ? 1 : 1.5)
+    const dpi = Math.min(devicePixelRatio, lite ? 1 : 1.5, Math.sqrt(2400000 / (W * H)))
     renderer.setPixelRatio(dpi)
     renderer.setSize(W, H, false)
     thread.resize(W, H, dpi)
@@ -379,6 +384,13 @@ export async function createJourney(canvas, overlay, sections, lost) {
     scene.traverse((o) => {
       if (o.material) materials.set(o.material, [o.material.opacity, o.material.transparent])
     })
+    if (!alive || Math.abs(position - i) > 2) return dispose(scene)
+    // Upload and compile adjacent scenes before the first frame of a crossfade.
+    for (const material of materials.keys()) {
+      const tex = material.uniforms?.plate?.value
+      if (tex) renderer.initTexture(tex)
+    }
+    renderer.compileAsync(scene, camera).catch(() => {})
     cache.set(i, { scene, marker, animate, materials })
     dirty = true
   }
@@ -391,12 +403,15 @@ export async function createJourney(canvas, overlay, sections, lost) {
       )
     return pending.get(i)
   }
+  let prepared = -1
   function seek(v) {
     position = v
     dirty = true
     const n = Math.round(v)
+    if (n === prepared) return
+    prepared = n
     for (const [i, entry] of cache)
-      if (Math.abs(i - v) > 1.65) {
+      if (Math.abs(i - n) > 2) {
         dispose(entry.scene)
         cache.delete(i)
       }
@@ -408,15 +423,15 @@ export async function createJourney(canvas, overlay, sections, lost) {
     const { animate, scene, marker, materials } = world
     const a = enter ? approach[i] : focus[i],
       t = enter || exit
-    const zoom = t * (enter ? 0.59 : i === 0 ? 0.48 : i === 4 ? 0.78 : 0.68)
+    const zoom = t * (enter ? 0.44 : i === 0 ? 0.36 : i === 4 ? 0.69 : 0.52)
     const span = Math.min(16, (9 * W) / H)
-    const offset = (16 - span) * ((W / H < 1.16 ? crop[i] : 0.69) - 0.5)
+    const offset = (16 - span) * (cropAnchor(i, W / H) - 0.5)
     camera.position.set(
       lerp(offset, (a[0] - 0.5) * 16 - 0.08 * span * (1 - zoom), t),
       (0.5 - a[1]) * 9 * t,
       11 * (1 - zoom),
     )
-    camera.rotation.z = (enter ? -1 : 1) * Math.sin(t * Math.PI) * 0.065
+    camera.rotation.z = (enter ? -1 : 1) * Math.sin(t * Math.PI) * 0.023
     camera.updateMatrixWorld()
     animate(enter, exit, time)
     if (marker) {
@@ -438,17 +453,19 @@ export async function createJourney(canvas, overlay, sections, lost) {
   function draw(now) {
     if (!alive) return
     requestAnimationFrame(draw)
-    if (document.hidden || (!dirty && now - last < (lite ? 84 : 40))) return
+    if (document.hidden) return
+    advance(now)
+    if (!dirty && now - last < (lite ? 48 : 30)) return
     const i = Math.min(5, Math.floor(position)),
       t = position - i
     if (!cache.has(i) && !cache.has(i + 1)) return
     dirty = false
     last = now
-    const blend = cache.has(i + 1) ? (cache.has(i) ? smooth(0.32, 0.63, t) : 1) : 0
+    const blend = cache.has(i + 1) ? (cache.has(i) ? smooth(0.3, 0.7, t) : 1) : 0
     renderer.clear()
-    if (blend < 1) renderScene(i, 0, smooth(0.03, 0.46, t), 1, now / 1000)
-    if (blend > 0) renderScene(i + 1, 1 - smooth(0.52, 0.96, t), 0, blend, now / 1000)
-    thread.draw(position, now / 1000, cache.has(6) && t > 0.32 ? astana : null)
+    if (blend < 1) renderScene(i, 0, smooth(0, 0.53, t), 1, now / 1000)
+    if (blend > 0) renderScene(i + 1, 1 - smooth(0.47, 1, t), 0, blend, now / 1000)
+    thread.draw(position, now / 1000, i === 5 && blend > 0 ? astana : null)
   }
   canvas.addEventListener(
     'webglcontextlost',
@@ -461,7 +478,8 @@ export async function createJourney(canvas, overlay, sections, lost) {
   )
   resize()
   const initial = sections.findIndex((s) => s.classList.contains('active'))
-  await load(Math.max(0, initial))
+  position = Math.max(0, initial)
+  await load(position)
   seek(Math.max(0, initial))
   draw(performance.now())
   return { seek, resize }

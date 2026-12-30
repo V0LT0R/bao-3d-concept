@@ -1,3 +1,4 @@
+import { follow } from './motion.js'
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
 const root = document.documentElement
@@ -158,13 +159,16 @@ async function initJourney() {
     flight,
     auto = false,
     timer,
-    snap,
+    target = 0,
+    pending = false,
     renderer,
     cinema = false,
     crop
-  const sectionY = (i) => sections[i].offsetTop
+  const motion = follow(0, narrow.matches ? 0.052 : 0.087)
+  let stops
+  const sectionY = (i) => stops?.[i] ?? sections[i].offsetTop
   const measure = () => {
-    let i = sections.findLastIndex((s) => s.offsetTop <= scrollY + 1)
+    let i = sections.findLastIndex((s, j) => sectionY(j) <= scrollY + 1)
     i = Math.max(0, i)
     return i === 6 ? 6 : i + clamp((scrollY - sectionY(i)) / (sectionY(i + 1) - sectionY(i)))
   }
@@ -177,9 +181,7 @@ async function initJourney() {
       const width = Math.max(w, (h * 16) / 9),
         height = (width * 9) / 16
       const anchor = cinema
-        ? w / h < 1.16
-          ? crop[section.dataset.index]
-          : 0.69
+        ? crop(Number(section.dataset.index), w / h)
         : parseFloat(getComputedStyle(img).objectPosition) / 100
       for (const pin of section.querySelectorAll('.pin')) {
         const { x, y } = pin.dataset
@@ -207,14 +209,13 @@ async function initJourney() {
         copy.classList.add('compact')
     }
   }
-  function update() {
-    progress = measure()
+  function update(next) {
+    progress = next
     const index = Math.round(progress)
     const fraction = progress % 1
-    const t = clamp((fraction - 0.1) / 0.74)
-    const eased = t * t * (3 - 2 * t)
-    const visual = Math.floor(progress) + eased
-    const fade = 1 - clamp(Math.abs(visual - index) * 4)
+    const visual = Math.floor(progress) + clamp((fraction - 0.065) / 0.87)
+    const blend = clamp((Math.abs(visual - index) - 0.09) / 0.27)
+    const fade = 1 - blend * blend * (3 - 2 * blend)
     if (index !== current) {
       current = index
       closeTip()
@@ -241,6 +242,17 @@ async function initJourney() {
     track.style.setProperty('--progress', (progress / 6) * 100 + '%')
     renderer?.seek(visual)
   }
+  function advance(now) {
+    if (!pending) return
+    const next = motion.step(target, now)
+    pending = next !== target
+    if (next !== progress) update(next)
+  }
+  function sync() {
+    target = measure()
+    pending = false
+    update(motion.reset(target))
+  }
   function autoplay(on) {
     auto = on
     clearTimeout(timer)
@@ -251,27 +263,27 @@ async function initJourney() {
     if (on) timer = setTimeout(() => go(current === 6 ? 0 : current + 1, true), current === 6 ? 0 : 4800)
   }
   function cancelFlight() {
-    clearTimeout(snap)
     if (flight) cancelAnimationFrame(flight.frame)
     flight = null
     root.classList.remove('flying')
     skip.hidden = true
   }
   function stop() {
-    autoplay(false)
-    cancelFlight()
+    if (auto) autoplay(false)
+    if (flight) cancelFlight()
   }
   function go(index, tour = false, instant = false) {
     if (!tour) autoplay(false)
     cancelFlight()
     const i = (index + 7) % 7
-    const start = scrollY,
+    const start = cinema ? progress * sectionY(1) : scrollY,
       dest = sectionY(i),
       delta = dest - start
     const duration =
       reduced.matches || instant
         ? 0
         : Math.min(3200, (cinema ? 1420 : 650) * Math.sqrt(Math.abs(delta) / innerHeight))
+    pending = false
     const begin = performance.now()
     const move = { i }
     flight = move
@@ -280,11 +292,13 @@ async function initJourney() {
     function frame(now) {
       if (flight !== move) return
       const f = duration ? clamp((now - begin) / duration) : 1
-      scrollTo(0, start + delta * f * f * (3 - 2 * f))
+      const y = start + delta * f * f * (3 - 2 * f)
+      scrollTo(0, y)
+      if (cinema && f < 1) update(motion.reset(y / sectionY(1)))
       if (f < 1) move.frame = requestAnimationFrame(frame)
       else {
         cancelFlight()
-        update()
+        sync()
         if (auto) autoplay(i !== 6)
       }
     }
@@ -325,21 +339,24 @@ async function initJourney() {
   addEventListener(
     'scroll',
     () => {
-      closeTip()
-      update()
-      clearTimeout(snap)
-      if (!flight && cinema && !narrow.matches && Math.abs(progress - current) > 0.004)
-        snap = setTimeout(() => go(current), 650)
+      if (!tip.hidden) closeTip()
+      if (!cinema) return sync()
+      if (flight) return
+      target = measure()
+      pending = target !== progress
     },
     { passive: true },
   )
   const resize = () => {
     fit()
+    stops = sections.map((s) => s.offsetTop)
     position()
     renderer?.resize()
-    update()
+    sync()
   }
   addEventListener('resize', resize)
+  document.fonts.ready.then(resize)
+  new MutationObserver(resize).observe(root, { attributes: true, attributeFilter: ['data-theme'] })
   for (const mq of [narrow, reduced]) mq.addEventListener('change', () => location.reload())
   const anchor = sections.findIndex((s) => s.id === location.hash.slice(1))
   function setup() {
@@ -353,22 +370,28 @@ async function initJourney() {
   try {
     const world = await import('./world.js')
     const { createJourney } = world
-    crop = world.crop
-    renderer = await createJourney($('#world'), $('#thread'), sections, () => {
-      document.body.classList.remove('cinema')
-      root.classList.remove('touch-tour')
-      cinema = false
-      renderer = null
-      current = -1
-      resize()
-    })
+    crop = world.cropAnchor
+    renderer = await createJourney(
+      $('#world'),
+      $('#thread'),
+      sections,
+      () => {
+        document.body.classList.remove('cinema')
+        root.classList.remove('touch-tour')
+        cinema = false
+        renderer = null
+        current = -1
+        resize()
+      },
+      advance,
+    )
     if (!renderer) return
     const y = measure()
     cinema = true
     document.body.classList.add('cinema')
     if (narrow.matches) root.classList.add('touch-tour')
     current = -1
-    scrollTo(0, y * sections[0].offsetHeight)
+    scrollTo(0, y * sections[1].offsetTop)
     resize()
   } catch (error) {
     console.warn('Static mode', error)
