@@ -1,0 +1,10 @@
+.reference/
+.local/
+.cache/
+.env*
+node_modules/
+coverage/
+test-results/
+*.sqlite*
+*.log
+*.zip
