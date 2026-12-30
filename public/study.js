@@ -3,6 +3,7 @@ import { follow } from './motion.js'
 import { basic, mesh, instances, lines, random, sensor, globe, steel } from './models.js'
 import { city } from './city.js'
 import { elasticGraph, watchPointer } from './hover.js'
+import { globeControl } from './globe-control.js'
 
 const tau = Math.PI * 2
 function glowTexture() {
@@ -100,11 +101,11 @@ function timeline(group, beacon) {
   )
   const light = beacon(group, 0.127)
   let current = -1
-  return (p, t) => {
+  return (p, t, ray, tilt) => {
     group.rotation.order = 'XYZ'
-    group.rotation.x = 0.249
+    group.rotation.x = 0.249 + tilt.y * 0.09
     group.rotation.z = -0.125
-    group.rotation.y = -p * tau * 1.6 + Math.sin(t * 0.5) * 0.053
+    group.rotation.y = -p * tau * 1.6 + Math.sin(t * 0.5) * 0.053 + tilt.x * 0.46
     light.position.set(...helix(p))
     const next = Math.round(p * (count - 1))
     if (next !== current) {
@@ -118,7 +119,7 @@ function timeline(group, beacon) {
   }
 }
 
-async function model(kind, group, beacon) {
+function model(kind, group, beacon) {
   if (kind === 'city') return city(group, beacon)
   if (kind === 'timeline') return timeline(group, beacon)
   if (kind === 'sensor') {
@@ -129,16 +130,6 @@ async function model(kind, group, beacon) {
       group.rotation.y = 0.3 - p * 0.88
       animate(0.19 * (1 - p), p * 0.85, t, ray)
     }
-  }
-  if (kind === 'globe') {
-    const mask = new Image()
-    mask.src = '/static/art/land.png'
-    await mask.decode()
-    const earth = globe(group, mask, true)
-    group.children[0].position.set(0, 0, 0)
-    group.scale.setScalar(0.78)
-    beacon(earth.astana, 0.074)
-    return (p, t) => earth.animate(0.56 * (1 - p) + 0.04 * Math.sin(t * 0.31))
   }
   return constellation(group, beacon)
 }
@@ -169,8 +160,25 @@ export async function attachStudy(panel) {
     return light
   }
   const kind = panel.dataset.model
-  const animate = await model(kind, stage, beacon)
-  const pointer = ['sensor', 'network'].includes(kind) ? watchPointer(canvas) : null
+  let animate, control
+  if (kind === 'globe') {
+    const mask = new Image()
+    mask.src = '/static/art/land.png'
+    await mask.decode()
+    const earth = globe(stage, mask, true)
+    earth.root.position.set(0, 0, 0)
+    stage.scale.setScalar(0.78)
+    const dot = beacon(earth.astana, 0.074)
+    const point = new T.Vector3()
+    control = globeControl(panel, earth)
+    animate = (p, t, ray, tilt) => {
+      earth.animate(0.22 * (1 - p), control.step(t), tilt)
+      const visibility = earth.markerVisibility(camera, point)
+      dot.visible = visibility > 0
+      dot.scale.setScalar(visibility)
+    }
+  } else animate = model(kind, stage, beacon)
+  const pointer = watchPointer(canvas)
   const events = [...document.querySelectorAll('.event')]
   const motion = follow(0, 0.091)
   let visible = false,
@@ -189,7 +197,9 @@ export async function attachStudy(panel) {
     camera.aspect = w / h
     camera.position.z = Math.max(1, 1.25 / camera.aspect) * (kind === 'city' ? 11.55 : 11.45)
     camera.updateProjectionMatrix()
-    pointer?.measure()
+    camera.updateMatrixWorld()
+    control?.place(camera, true)
+    pointer.measure()
     marks = events.map((el) => el.getBoundingClientRect().top + scrollY + el.offsetHeight / 2)
     measure = true
   }
@@ -220,15 +230,16 @@ export async function attachStudy(panel) {
       target = read()
       measure = false
     }
-    const ray = pointer?.ray(camera)
-    if (progress === target && !ray && now - last < 32) return
+    if (progress === target && !pointer.moving && !control?.moving && now - last < 32) return
+    const tilt = pointer.tilt((now - last) * 0.001)
+    const ray = kind === 'network' || kind === 'sensor' ? pointer.ray(camera) : null
     last = now
     progress = motion.step(target, now)
-    animate(progress, now * 0.001, ray)
+    animate(progress, now * 0.001, ray, tilt)
     renderer.render(scene, camera)
     if (!panel.classList.contains('ready')) {
       panel.classList.add('ready')
-      pointer?.measure()
+      pointer.measure()
     }
   }
   function start() {
@@ -248,7 +259,8 @@ export async function attachStudy(panel) {
     cancelAnimationFrame(frame)
     observer.disconnect()
     sizeObserver.disconnect()
-    pointer?.dispose()
+    pointer.dispose()
+    control?.dispose()
     removeEventListener('scroll', onScroll)
     removeEventListener('resize', resize)
     document.removeEventListener('visibilitychange', start)

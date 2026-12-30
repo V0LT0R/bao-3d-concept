@@ -310,12 +310,28 @@ export function globe(scene, mask, lite) {
   const astana = new T.Object3D()
   astana.position.set(...coord(51.17, 71.43, R + 0.04))
   earth.add(astana)
+  const center = new T.Vector3(),
+    normal = new T.Vector3(),
+    view = new T.Vector3()
   return {
+    root: earth,
+    radius: R,
     astana,
-    animate(enter) {
-      earth.rotation.order = 'YXZ'
-      earth.rotation.x = 0.651
-      earth.rotation.y = -0.24 - enter * 1.55
+    markerVisibility(camera, point) {
+      astana.getWorldPosition(point)
+      earth.getWorldPosition(center)
+      normal.subVectors(point, center).normalize()
+      view.subVectors(camera.position, point).normalize()
+      return T.MathUtils.smoothstep(normal.dot(view), 0, 0.15)
+    },
+    animate(enter, turn, hover) {
+      // Spin about the geographic pole before tilting the whole globe toward the viewer.
+      earth.rotation.set(
+        0.651 + (turn?.y ?? 0) + (hover?.y ?? 0) * 0.04,
+        -0.24 - enter * 1.55 + (turn?.x ?? 0) + (hover?.x ?? 0) * 0.085,
+        0,
+        'XYZ',
+      )
     },
   }
 }

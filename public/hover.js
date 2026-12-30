@@ -4,6 +4,8 @@ import * as T from '/vendor/three.module.js'
 export function watchPointer(canvas) {
   const caster = new T.Raycaster()
   const ndc = new T.Vector2()
+  const tilt = new T.Vector2()
+  let movedAt = -Infinity
   const controller = new AbortController()
   const options = { signal: controller.signal, passive: true }
   let point,
@@ -11,6 +13,7 @@ export function watchPointer(canvas) {
     changed = true
   function forget() {
     point = undefined
+    movedAt = performance.now()
   }
   function measure() {
     changed = true
@@ -20,6 +23,7 @@ export function watchPointer(canvas) {
     (event) => {
       if (event.pointerType === 'touch') return forget()
       point = { x: event.clientX, y: event.clientY }
+      movedAt = performance.now()
     },
     options,
   )
@@ -34,20 +38,35 @@ export function watchPointer(canvas) {
   window.addEventListener('blur', forget, options)
   window.addEventListener('scroll', measure, options)
   window.addEventListener('resize', measure, options)
+  function inside() {
+    if (!point) return false
+    if (changed) {
+      bounds = canvas.getBoundingClientRect()
+      changed = false
+    }
+    if (!bounds.width || !bounds.height) return false
+    ndc.set(
+      (2 * (point.x - bounds.left)) / bounds.width - 1,
+      1 - (2 * (point.y - bounds.top)) / bounds.height,
+    )
+    return Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1
+  }
   return {
     measure,
     dispose: () => controller.abort(),
+    get moving() {
+      return performance.now() - movedAt < 700
+    },
+    // On the full-width dark stage the model sits to the right of the text column.
+    tilt(dt, left = 0) {
+      const weight = !inside() ? 0 : left ? T.MathUtils.smoothstep(ndc.x, left * 2 - 1, left * 2 - 0.8) : 1
+      const mix = 1 - Math.exp(-Math.min(0.05, dt) * 8)
+      tilt.x += ((weight * (ndc.x - left)) / (1 - left) - tilt.x) * mix
+      tilt.y += (-weight * ndc.y - tilt.y) * mix
+      return tilt
+    },
     ray(camera) {
-      if (!point) return null
-      if (changed) {
-        bounds = canvas.getBoundingClientRect()
-        changed = false
-      }
-      ndc.set(
-        (2 * (point.x - bounds.left)) / bounds.width - 1,
-        1 - (2 * (point.y - bounds.top)) / bounds.height,
-      )
-      if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return null
+      if (!inside()) return null
       camera.updateMatrixWorld()
       caster.setFromCamera(ndc, camera)
       return caster.ray

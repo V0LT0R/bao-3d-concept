@@ -1,6 +1,7 @@
 import * as T from '/vendor/three.module.js'
 import { sensor, globe, network, architecture, random } from './models.js'
 import { watchPointer } from './hover.js'
+import { globeControl } from './globe-control.js'
 
 const smooth = (a, b, x) => T.MathUtils.smoothstep(x, a, b)
 const lerp = T.MathUtils.lerp
@@ -152,7 +153,7 @@ function filament(canvas) {
     camera.aspect = w / h
     camera.updateProjectionMatrix()
   }
-  function draw(progress, time, astana) {
+  function draw(progress, time, astana, visibility, shifts) {
     const i = Math.min(5, Math.floor(progress)),
       t = progress - i
     const mix = smooth(0, 1, t)
@@ -169,7 +170,8 @@ function filament(canvas) {
       if (k === 8 && j === 6 && astana) return (n ? 1 - astana.y : 1 + astana.x) * 0.5
       const v = rails[j][k][n]
       const anchor = cropAnchor(j, W / H)
-      return n ? (v * h - (h - H) * 0.5) / H : (v * w - (w - W) * anchor) / W
+      const delta = shifts[j]?.[2 * k + n] || 0
+      return delta + (n ? (v * h - (h - H) * 0.5) / H : (v * w - (w - W) * anchor) / W)
     }
     path.points.forEach((p, k) => {
       const x = lerp(at(i, k, 0), at(i + 1, k, 0), mix)
@@ -182,6 +184,9 @@ function filament(canvas) {
       p.set(((sx - 0.5) * view * W) / H, (0.5 - sy) * view, z)
     })
     ctx.clearRect(0, 0, W, H)
+    // Fade the route as Astana crosses the horizon instead of drawing through the Earth.
+    const strength = astana ? lerp(1, visibility, smooth(0.62, 0.89, t)) : 1
+    if (strength <= 0) return
     const trace = new Path2D()
     let x, y
     for (let k = 0; k <= 172; k++) {
@@ -203,17 +208,17 @@ function filament(canvas) {
       [1, 1.3],
     ]) {
       ctx.strokeStyle = gradient
-      ctx.globalAlpha = a
+      ctx.globalAlpha = a * strength
       ctx.lineWidth = width
       ctx.stroke(trace)
     }
-    ctx.globalAlpha = 1
+    ctx.globalAlpha = strength
     path.getPoint(8 / 11, pos).project(camera)
     x = (W * (1 + pos.x)) / 2
     y = (H * (1 - pos.y)) / 2
     if (mid > 0) {
       ctx.save()
-      ctx.globalAlpha = mid
+      ctx.globalAlpha = mid * strength
       ctx.lineWidth = 2.1
       ctx.strokeStyle = '#ffe2b8'
       ctx.shadowBlur = 10
@@ -373,6 +378,10 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     alive = true,
     last = 0
   const astana = new T.Vector3()
+  const shifts = rails.map((rail, i) => ([1, 3, 5].includes(i) ? new Float32Array(rail.length * 2) : null))
+  let tilt,
+    visibility = 1,
+    fullWidth = false
   const resize = () => {
     W = canvas.parentElement.clientWidth
     H = canvas.parentElement.clientHeight
@@ -385,12 +394,14 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     renderer.setSize(W, H, false)
     thread.resize(W, H, dpi)
     camera.aspect = W / H
+    fullWidth = W > innerWidth * 0.8 && W > H
     camera.fov = (2 * Math.atan(Math.min(9, (16 * H) / W) / 22) * 180) / Math.PI
     camera.updateProjectionMatrix()
     pointer.measure()
     dirty = true
   }
   function dispose(scene) {
+    scene.userData.control?.dispose()
     scene.traverse((o) => {
       o.geometry?.dispose()
       o.material?.uniforms?.plate?.value.dispose()
@@ -408,14 +419,12 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     fill.position.set(4, 2, -4)
     scene.add(sky, key, fill)
     backdrop(scene, img, i)
-    let animate, marker, starfield
+    let animate, earth
     if (i === 0 || i === 4) animate = network(scene, i, lite, [...sections[i].querySelectorAll('.pin.node')])
     else if (i === 2) animate = sensor(scene)
     else if (i === 6) {
-      const earth = globe(scene, img, lite)
-      animate = earth.animate
-      marker = earth.astana
-      starfield = stars(scene, lite)
+      earth = globe(scene, img, lite)
+      stars(scene, lite)
     } else animate = architecture(scene, i)
     const materials = new Map()
     scene.traverse((o) => {
@@ -428,7 +437,13 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       if (tex) renderer.initTexture(tex)
     }
     renderer.compileAsync(scene, camera).catch(() => {})
-    cache.set(i, { scene, marker, animate, materials })
+    if (earth) scene.userData.control = globeControl(sections[i].querySelector('.spots'), earth)
+    const pins = [...sections[i].querySelectorAll('.pin')].map((el) => ({
+      el,
+      x: +el.dataset.x,
+      y: +el.dataset.y,
+    }))
+    cache.set(i, { scene, earth, pins, animate, materials })
     dirty = true
   }
   function load(i) {
@@ -455,10 +470,42 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       }
     for (const i of [n, n + 1, n - 1]) load(i)?.catch(() => {})
   }
+  // Orbit a short distance around the scene. Reproject the line and clickable markers
+  // by the same amount, so they stay registered to the landmark underneath them.
+  const point = new T.Vector3()
+  function perspective(i, t, pins, span) {
+    const amount = (i === 3 ? 0.128 : 0.084) * (1 - smooth(0, 0.32, t))
+    const yaw = -tilt.x * amount,
+      pitch = -tilt.y * amount * 0.62
+    const { x, y, z } = camera.position
+    const distance = z - 0.53 * (span * Math.abs(yaw) + (span / camera.aspect) * Math.abs(pitch))
+    camera.rotation.set(pitch, yaw, 0, 'YXZ')
+    camera.position.set(0, 0, distance).applyQuaternion(camera.quaternion)
+    camera.position.x += x
+    camera.position.y += y
+    camera.updateMatrixWorld()
+    const delta = (u, v) => {
+      const px = (u - 0.5) * 16,
+        py = (0.5 - v) * 9
+      point.set(px, py, 0).project(camera)
+      point.x = (point.x - ((px - x) * camera.projectionMatrix.elements[0]) / z) * 0.5
+      point.y = (((py - y) * camera.projectionMatrix.elements[5]) / z - point.y) * 0.5
+      return point
+    }
+    rails[i].forEach(([u, v], k) => {
+      const shift = delta(u, v)
+      shifts[i][2 * k] = shift.x
+      shifts[i][2 * k + 1] = shift.y
+    })
+    for (const pin of pins) {
+      const shift = delta(pin.x, pin.y)
+      pin.el.style.translate = `${(shift.x * W).toFixed(1)}px ${(shift.y * H).toFixed(1)}px`
+    }
+  }
   function renderScene(i, enter, exit, alpha, time) {
     const world = cache.get(i)
     if (!world || alpha <= 0) return
-    const { animate, scene, marker, materials } = world
+    const { animate, scene, earth, pins, materials } = world
     const a = enter ? approach[i] : focus[i],
       t = enter || exit
     const zoom = t * (enter ? 0.32 : i === 0 ? 0.28 : i === 4 ? 0.48 : 0.4)
@@ -471,14 +518,20 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       T.MathUtils.clamp((0.5 - a[1]) * 9 * t, -limitY, limitY),
       11 * (1 - zoom),
     )
-    camera.updateMatrixWorld()
-    animate(enter, exit, time, t < 0.12 && [0, 2, 4].includes(i) ? pointer.ray(camera) : null)
-    if (marker) {
-      marker.getWorldPosition(astana).project(camera)
-      const pin = sections[6].querySelector('.city')
-      pin.style.left = Math.min(W - 133, (W * (1 + astana.x)) / 2) + 'px'
-      pin.style.top = (H * (1 - astana.y)) / 2 + 'px'
-    }
+    camera.rotation.set(0, 0, 0)
+    if (shifts[i]) perspective(i, t, pins, span)
+    else camera.updateMatrixWorld()
+    if (earth) {
+      const control = scene.userData.control
+      control.place(camera, position > 5.72)
+      earth.animate(enter, control.step(time), tilt)
+      visibility = earth.markerVisibility(camera, astana)
+      astana.project(camera)
+      const pin = pins[0].el
+      pin.style.opacity = visibility
+      pin.style.left = T.MathUtils.clamp((W * (1 + astana.x)) / 2, 30, W - 144) + 'px'
+      pin.style.top = Math.max(110, (H * (1 - astana.y)) / 2) + 'px'
+    } else animate(enter, exit, time, t < 0.12 && !shifts[i] ? pointer.ray(camera) : null)
     for (const [m, [opacity, transparent]] of materials) {
       if (m.uniforms?.fade) {
         m.uniforms.fade.value = alpha
@@ -497,11 +550,19 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     if (document.hidden) return
     advance(now)
     const next = Math.round(position)
-    if (!dirty && revealed === next && now - last < (lite ? 48 : 30)) return
+    if (
+      !dirty &&
+      revealed === next &&
+      !pointer.moving &&
+      !cache.get(next)?.scene.userData.control?.moving &&
+      now - last < (lite ? 48 : 30)
+    )
+      return
     const i = Math.min(5, Math.floor(position)),
       t = position - i
     if (!cache.has(i) && !cache.has(i + 1)) return
     dirty = false
+    tilt = pointer.tilt(Math.max(0, (now - last) * 0.001), fullWidth ? 0.4 : 0)
     // Finish a short reveal even when the wheel stops exactly between chapters.
     // The camera and thread stay under scroll control.
     const step = Math.min(0.05, (now - last) / 1000) / 0.28
@@ -512,13 +573,18 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     renderer.clear()
     if (blend < 1) renderScene(i, 0, smooth(0, 0.65, t), 1, now / 1000)
     if (blend > 0) renderScene(i + 1, 1 - smooth(0.35, 1, t), 0, blend, now / 1000)
-    thread.draw(position, now / 1000, i === 5 && blend > 0 ? astana : null)
+    thread.draw(position, now / 1000, i === 5 && blend > 0 ? astana : null, visibility, shifts)
   }
   canvas.addEventListener(
     'webglcontextlost',
     () => {
       alive = false
       pointer.dispose()
+      for (const section of sections)
+        for (const pin of section.querySelectorAll('.pin')) {
+          pin.style.removeProperty('translate')
+          pin.style.removeProperty('opacity')
+        }
       for (const entry of cache.values()) dispose(entry.scene)
       lost()
     },

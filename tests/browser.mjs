@@ -183,6 +183,44 @@ try {
   assert.ok(hover[5] > hover[3] + 0.01)
   assert.ok(rest.slice(3).every((x) => Math.abs(x) < 0.0001))
   console.log('Pointer repulsion, connected edges, individual sensor layers and return to rest passed')
+  await p.goto('/ru/#projects')
+  await p.waitForSelector('.cinema #projects.active')
+  const pin = p.locator('#projects .pin').first()
+  const start = await pin.boundingBox()
+  const art = await p.locator('#world').boundingBox()
+  await p.mouse.move(art.x + art.width * 0.94, art.y + art.height * 0.25)
+  await p.waitForFunction((origin) => {
+    const pos = document.querySelector('#projects .pin').getBoundingClientRect()
+    return Math.hypot(pos.x - origin.x, pos.y - origin.y) > 1
+  }, start)
+  await pin.click()
+  await p.waitForSelector('.tip a')
+  for (const route of ['/ru/#contacts', '/uk/contact']) {
+    await p.goto(route)
+    const grip = p.locator('.globe-grip')
+    await grip.waitFor({ state: 'visible' })
+    const box = await grip.boundingBox()
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2
+    const onTour = route.includes('#')
+    const hasMarker = (visible) =>
+      p.waitForFunction((show) => {
+        const opacity = Number(getComputedStyle(document.querySelector('#contacts .city')).opacity)
+        return show ? opacity > 0.95 : opacity < 0.05
+      }, visible)
+    if (onTour) await hasMarker(true)
+    await p.mouse.move(x, y)
+    await p.mouse.down()
+    await p.waitForSelector('.globe-grip.turning')
+    // The pointer leaves the sphere. Capture keeps the gesture active until release.
+    await p.mouse.move(x - box.width * 0.73, y - box.height * 0.12, { steps: 9 })
+    await p.mouse.up()
+    assert.equal(await p.locator('.globe-grip.turning').count(), 0)
+    if (onTour) await hasMarker(false)
+    await p.mouse.dblclick(x, y)
+    if (onTour) await hasMarker(true)
+  }
+  console.log('Project parallax and links, globe dragging, horizon and reset passed')
   const mobile = await page({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
   await mobile.goto('/ru/')
   await mobile.click('.burger')
@@ -210,6 +248,9 @@ try {
     await fallback.waitForURL('**/en/activity')
     await fallback.waitForSelector('.study .fallback')
     assert.equal(await fallback.isVisible('.study canvas'), false)
+    await fallback.goto('/en/contact')
+    await fallback.waitForSelector('.study .fallback')
+    assert.equal(await fallback.locator('.globe-grip').count(), 0)
   }
   assert.deepEqual(errors, [])
   console.log('Mobile, document zoom and both fallback modes passed')

@@ -202,9 +202,10 @@ export function city(group, beacon) {
     ring.rotation.x = Math.PI / 2
   }
   group.rotation.order = 'ZXY'
-  return (p, t) => {
-    group.rotation.x = 0.42 + p * 0.25
-    group.rotation.y = -0.55 + p * 1.24 + 0.048 * Math.sin(t * 0.45)
+  return (p, t, ray, tilt) => {
+    group.rotation.x = 0.42 + p * 0.25 + tilt.y * 0.105
+    group.rotation.y = -0.55 + p * 1.24 + 0.048 * Math.sin(t * 0.45) + tilt.x * 0.42
+    group.scale.setScalar(1 - 0.06 * p)
     group.position.y = -0.07 + 0.46 * p
     layers[1].position.y = -0.34 - 0.45 * p
     layers[2].position.y = -0.68 - 0.9 * p

@@ -688,6 +688,22 @@ form.search svg.i.search {
 .cinema .active .art {
   pointer-events: none;
 }
+.cinema #contacts .art {
+  overflow: hidden;
+}
+.globe-grip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.globe-grip.turning {
+  cursor: grabbing;
+}
 .cinema .copy {
   z-index: 4;
 }
