@@ -44,7 +44,7 @@ export function createApp({dir=join(root,'.local'),password=process.env.BAO_PASS
  app.get('/portrait',(_,res)=>{
   const file=join(dir,'portrait.webp')
   if(!existsSync(file))return res.redirect('/static/art/4.webp')
-  res.sendFile(resolve(file))
+  res.sendFile('portrait.webp',{root:resolve(dir)})
  })
  app.get('/media/:id',(req,res)=>{
   const file=store.file(req.params.id,req.admin)

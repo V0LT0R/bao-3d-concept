@@ -64,6 +64,9 @@ small{color:var(--accent)}
 .copy h1,.copy h2{font-size:min(5.72vw,10vh);line-height:1.02;letter-spacing:-.06em;margin:.405em 0 .34em}
 .copy h1 span,.copy h2 span,.copy em{display:block}
 .copy em{font-size:1.085em}
+#career .copy em,#certificates .copy em,#contacts .copy em{font-size:.98em}
+#projects .copy h2 span{letter-spacing:-.045em}
+.search svg.i.search{padding:0;background:transparent;border-radius:0;width:1.18em}
 #projects .copy h2 span{font-size:.69em;line-height:1.5}
 .copy p,.contacts{font-size:min(1.44vw,2.72vh);line-height:1.44;letter-spacing:-.015em;max-width:30vw}
 .copy .actions{margin-top:min(2.72vw,5vh)}
