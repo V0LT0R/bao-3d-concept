@@ -335,47 +335,36 @@ export function globe(scene, mask, lite) {
     },
   }
 }
-export function network(scene, i, lite, buttons) {
-  const rand = random(43 + i)
+export function network(scene, lite, buttons) {
+  const rand = random(47)
   const group = new T.Group()
   scene.add(group)
-  const graph = i === 4
   const vertices = [],
     links = []
-  const count = lite ? 19 : 32
-  for (let j = 0; j < 10; j++) {
-    for (let k = 0; k < count; k++) {
-      const x = graph ? (rand() - 0.5) * 8 + 3.2 : (k / count) * 16 - 7
-      const y = graph ? (rand() - 0.5) * 6 : Math.sin(x * 1.3 + j * 0.26) * 0.45 + 0.22 * x + j * 0.15 - 1.6
-      const z = graph ? (rand() - 0.5) * 3 : rand() * 1.7
-      if (!graph && i === 0 && (x < -2.6 || (x > -0.25 && x < 6.1))) continue
-      const v = [x, y, z]
-      if (graph) {
-        for (const [idx, q] of vertices.entries())
-          if ((q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2 < 1.52) links.push(idx, vertices.length)
-      } else if (vertices.length && x - vertices.at(-1)[0] < 1.28 && x > vertices.at(-1)[0])
-        links.push(vertices.length - 1, vertices.length)
-      vertices.push(v)
-    }
+  for (let i = 0; i < (lite ? 190 : 320); i++) {
+    const x = (rand() - 0.5) * 8 + 3.2,
+      y = (rand() - 0.5) * 6,
+      z = (rand() - 0.5) * 3
+    for (const [idx, q] of vertices.entries())
+      if ((q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2 < 1.52) links.push(idx, i)
+    vertices.push([x, y, z])
   }
-  const particles = points(group, vertices, 0xb9e6ff, graph ? 0.026 : 0.031, 0.76)
+  const particles = points(group, vertices, 0xb9e6ff, 0.026, 0.76)
   const repel = elasticGraph(
     group,
     vertices.map((v) => new T.Vector3(...v)),
     links,
-    graph ? 0.135 : 0.18,
+    0.135,
     particles,
   )
-  if (graph) {
-    for (const b of buttons) {
-      const { x, y, topic } = b.dataset
-      const p = [(x - 0.5) * 16, (0.5 - y) * 9, 0]
-      mesh(scene, new T.SphereGeometry(0.188, 24, 16), steel(0x70afdf), ...p)
-      for (const a of buttons) {
-        if (a === b) break
-        if (topic && topic === a.dataset.topic)
-          lines(scene, [p, [(a.dataset.x - 0.5) * 16, (0.5 - a.dataset.y) * 9, 0]], 0x97d6ff, 0.64)
-      }
+  for (const b of buttons) {
+    const { x, y, topic } = b.dataset
+    const p = [(x - 0.5) * 16, (0.5 - y) * 9, 0]
+    mesh(scene, new T.SphereGeometry(0.188, 24, 16), steel(0x70afdf), ...p)
+    for (const a of buttons) {
+      if (a === b) break
+      if (topic && topic === a.dataset.topic)
+        lines(scene, [p, [(a.dataset.x - 0.5) * 16, (0.5 - a.dataset.y) * 9, 0]], 0x97d6ff, 0.64)
     }
   }
   return (enter, exit, time, ray) => {
@@ -383,66 +372,5 @@ export function network(scene, i, lite, buttons) {
     group.rotation.y = Math.sin(time * 0.19) * 0.07 + exit * 0.25
     group.position.y = 0.08 * Math.sin(time * 0.48) + exit * 0.9
     repel(ray, time)
-  }
-}
-export function architecture(scene, i) {
-  const rand = random(70 + i),
-    windows = []
-  const g = new T.Group()
-  scene.add(g)
-  if (i === 1) {
-    // Glass vestibule aligned with the entrance in the architectural plate.
-    const mullion = basic(0x7aabc5, 0.28),
-      glass = basic(0x8bdfff, 0.052)
-    for (let j = 0; j <= 7; j++) box(g, 0.014, 1.48, 0.068, mullion, 2.84 + j * 0.265, -0.19, 0.21)
-    for (let j = 0; j <= 3; j++) box(g, 1.88, 0.016, 0.11, mullion, 3.77, 0.55 - j * 0.49, 0.22)
-    box(g, 1.83, 1.44, 0.03, glass, 3.77, -0.2, 0.19)
-    for (let j = 0; j < 130; j++) windows.push([rand() * 8 - 1, rand() * 0.55 + 1.47, rand() * 0.3])
-  } else if (i === 3) {
-    // Split contour sheets, illuminated bridge cables and skyline points.
-    for (let j = 0; j < 3; j++) {
-      const y = -0.8 - j * 0.98
-      const p = [
-        [-3.65, y, 0.2],
-        [4.55, y - 0.88, 0.2],
-        [7.46, y + 1.7, 0.2],
-        [0.6, y + 2.6, 0.2],
-      ]
-      lines(g, [...p, p[0]], 0x81deff, 0.42)
-    }
-    for (let j = -10; j <= 10; j++)
-      lines(
-        g,
-        [
-          [1.2, 1.12, 0.35],
-          [1.2 + j * 0.114, 0.48 + j * 0.032, 0.31],
-        ],
-        0xcbecff,
-        0.38,
-      )
-    for (let j = 0; j < 360; j++) windows.push([rand() * 6 + 0.2, rand() * 1.6 + 1, rand() * 0.52])
-  } else if (i === 5) {
-    const crystal = basic(0xb0f3ff, 0.046)
-    for (const [x, y, w, h, z] of [
-      [3.93, 0.24, 4.33, 5.86, 0.43],
-      [0.77, -0.54, 1.46, 3.75, 0.25],
-      [-0.63, -0.78, 0.88, 2.73, 0.19],
-      [-1.5, -0.88, 0.53, 2.22, 0.1],
-    ]) {
-      const frame = box(g, w, h, 0.14, crystal, x, y, z)
-      frame.rotation.y = -0.23
-      frame.rotation.z = 0.042
-      const edge = new T.LineSegments(
-        new T.EdgesGeometry(frame.geometry),
-        new T.LineBasicMaterial({ color: 0x9de2ff, transparent: true, opacity: 0.105 }),
-      )
-      frame.add(edge)
-    }
-  }
-  points(g, windows, 0xffddb0, 0.034, 0.82)
-  return (enter, exit, t) => {
-    g.position.z = exit * 0.88 - enter * 0.55
-    if (i === 3) g.rotation.x = enter * 0.14
-    if (i === 5) g.rotation.y = exit * 0.24
   }
 }

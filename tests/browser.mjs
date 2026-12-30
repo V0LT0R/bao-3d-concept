@@ -58,6 +58,14 @@ try {
   const p = await page()
   await p.goto('/ru/')
   await p.waitForSelector('.cinema')
+  const order = ['profile', 'career', 'research', 'certificates', 'projects', 'publications', 'contacts']
+  assert.deepEqual(await p.locator('#journey .scene').evaluateAll((nodes) => nodes.map((s) => s.id)), order)
+  for (const selector of ['nav [data-step]', '.track a']) {
+    assert.deepEqual(
+      await p.locator(selector).evaluateAll((nodes) => nodes.map((a) => a.hash.slice(1))),
+      order,
+    )
+  }
   const samples = await p.evaluate(async () => {
     const track = document.querySelector('.track')
     const history = []
@@ -71,7 +79,7 @@ try {
   })
   assert.ok(samples.some((n) => n > 0 && n < 8))
   await p.waitForFunction(
-    () => document.querySelector('#career.active')?.style.getPropertyValue('--caption') === '1',
+    () => document.querySelector('#career.active')?.style.getPropertyValue('--caption') === '0',
   )
   assert.equal(await p.evaluate(() => scrollY), 384)
   await p.evaluate(() => scrollTo(0, 0))
@@ -79,12 +87,16 @@ try {
     () => parseFloat(document.querySelector('.track').style.getPropertyValue('--progress')) === 0,
   )
   await p.click('#next')
-  await p.waitForSelector('#career.active')
-  await p.waitForTimeout(1000)
+  await p.waitForFunction(() => scrollY > 0 && scrollY < innerHeight / 2)
   await p.click('#prev')
-  await p.waitForSelector('#profile.active')
-  await p.waitForTimeout(1000)
-  await p.click('nav [data-step="4"]')
+  await p.waitForSelector('html:not(.flying) #profile.active')
+  assert.equal(await p.evaluate(() => scrollY), 0)
+  await p.click('#next')
+  await p.waitForSelector('#career.active')
+  await p.waitForSelector('html:not(.flying)')
+  await p.click('#prev')
+  await p.waitForSelector('html:not(.flying) #profile.active')
+  await p.click('nav [data-step="5"]')
   await p.click('.skip')
   await p.waitForSelector('#publications.active')
   await p.click('#play')
@@ -189,10 +201,8 @@ try {
   const start = await pin.boundingBox()
   const art = await p.locator('#world').boundingBox()
   await p.mouse.move(art.x + art.width * 0.94, art.y + art.height * 0.25)
-  await p.waitForFunction((origin) => {
-    const pos = document.querySelector('#projects .pin').getBoundingClientRect()
-    return Math.hypot(pos.x - origin.x, pos.y - origin.y) > 1
-  }, start)
+  await p.waitForTimeout(420)
+  assert.deepEqual(await pin.boundingBox(), start)
   await pin.click()
   await p.waitForSelector('.tip a')
   for (const route of ['/ru/#contacts', '/uk/contact']) {
@@ -220,7 +230,7 @@ try {
     await p.mouse.dblclick(x, y)
     if (onTour) await hasMarker(true)
   }
-  console.log('Project parallax and links, globe dragging, horizon and reset passed')
+  console.log('Fixed project view and links, globe dragging, horizon and reset passed')
   const mobile = await page({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
   await mobile.goto('/ru/')
   await mobile.click('.burger')

@@ -1,28 +1,11 @@
 import * as T from '/vendor/three.module.js'
-import { sensor, globe, network, architecture, random } from './models.js'
+import { sensor, globe, network, random } from './models.js'
+import { createSets } from './sets.js'
+import { flight, ease } from './flight.js'
 import { watchPointer } from './hover.js'
 import { globeControl } from './globe-control.js'
 
-const smooth = (a, b, x) => T.MathUtils.smoothstep(x, a, b)
 const lerp = T.MathUtils.lerp
-const focus = [
-  [0.89, 0.555],
-  [0.756, 0.576],
-  [0.676, 0.516],
-  [0.606, 0.434],
-  [0.724, 0.467],
-  [0.747, 0.79],
-  [0.78, 0.47],
-]
-const approach = [
-  [0.69, 0.5],
-  [0.5, 0.78],
-  [0.676, 0.52],
-  [0.604, 0.44],
-  [0.58, 0.33],
-  [0.742, 0.635],
-  [0.73, 0.61],
-]
 const crop = [0.836, 0.88, 0.904, 0.9, 0.935, 0.94, 0.93]
 export function cropAnchor(i, aspect) {
   if (document.documentElement.dataset.theme === 'light')
@@ -131,7 +114,7 @@ const rails = [
     [0.79, 0.51],
   ],
 ]
-function filament(canvas) {
+function filament(canvas, order) {
   const ctx = canvas.getContext('2d')
   const path = new T.CatmullRomCurve3(
     rails[0].map(() => new T.Vector3()),
@@ -153,25 +136,35 @@ function filament(canvas) {
     camera.aspect = w / h
     camera.updateProjectionMatrix()
   }
-  function draw(progress, time, astana, visibility, shifts) {
+  function draw(progress, time, astana, visibility) {
     const i = Math.min(5, Math.floor(progress)),
       t = progress - i
-    const mix = smooth(0, 1, t)
-    // Move the same light along a shallow arc across the hand-off between scenes.
-    // Derive the whole path from scroll, so going back retraces it exactly.
-    const mid = smooth(0.08, 0.4, t) * (1 - smooth(0.6, 0.94, t))
-    const travel = smooth(0.18, 0.82, t)
-    const arcX = lerp(0.38, 0.78, travel)
-    const arcY = 0.56 - 0.13 * Math.sin(travel * Math.PI)
+    const mix = ease(0, 1, t)
+    const mid = ease(0.045, 0.42, t) * (1 - ease(0.55, 0.955, t))
+    const travel = ease(0.1, 0.89, t)
+    // Guide the tip toward the landmark of each passage. The same spline remains
+    // visible through the doors, across the room and along the return journey.
+    const routes = [
+      [0.9, 0.66, 0.63, 0.54],
+      [0.625, 0.525, 0.52, 0.52],
+      [0.57, 0.49, 0.74, 0.71],
+      [0.51, 0.5, 0.729, 0.32],
+      [0.65, 0.36, 0.57, 0.46],
+      [0.585, 0.43, 0.651, 0.525],
+    ]
+    const [x0, y0, x1, y1] = routes[i]
+    const arcX = lerp(x0, x1, travel)
+    const arcY = lerp(y0, y1, travel)
     const w = Math.max(W, (H * 16) / 9),
       h = (w * 9) / 16
-    const end = lerp([11, 8, 11, 10, 11, 11][i], [8, 11, 10, 11, 11, 8][i], mix)
-    const at = (j, k, n) => {
+    const ends = [11, 8, 11, 10, 11, 11, 8]
+    const end = lerp(lerp(ends[order[i]], ends[order[i + 1]], mix), 8, mid)
+    const at = (slot, k, n) => {
+      const j = order[slot]
       if (k === 8 && j === 6 && astana) return (n ? 1 - astana.y : 1 + astana.x) * 0.5
       const v = rails[j][k][n]
       const anchor = cropAnchor(j, W / H)
-      const delta = shifts[j]?.[2 * k + n] || 0
-      return delta + (n ? (v * h - (h - H) * 0.5) / H : (v * w - (w - W) * anchor) / W)
+      return n ? (v * h - (h - H) * 0.5) / H : (v * w - (w - W) * anchor) / W
     }
     path.points.forEach((p, k) => {
       const x = lerp(at(i, k, 0), at(i + 1, k, 0), mix)
@@ -180,12 +173,12 @@ function filament(canvas) {
       const view = 2 * (10 - z) * Math.tan((23 * Math.PI) / 180)
       const weight = Math.min(1, k / 7)
       const sx = lerp(x, arcX + (k - 8) * 0.09, mid * weight)
-      const sy = lerp(y, arcY - 0.1 * Math.sin((k - 8) * 0.67 + travel * Math.PI), mid * weight)
+      const sy = lerp(y, arcY - 0.072 * Math.sin((k - 8) * 0.6) + 0.018 * (8 - k), mid * weight)
       p.set(((sx - 0.5) * view * W) / H, (0.5 - sy) * view, z)
     })
     ctx.clearRect(0, 0, W, H)
     // Fade the route as Astana crosses the horizon instead of drawing through the Earth.
-    const strength = astana ? lerp(1, visibility, smooth(0.62, 0.89, t)) : 1
+    const strength = astana ? lerp(1, visibility, ease(0.62, 0.89, t)) : 1
     if (strength <= 0) return
     const trace = new Path2D()
     let x, y
@@ -231,7 +224,7 @@ function filament(canvas) {
       ctx.stroke()
       ctx.restore()
     }
-    const radius = 26 + Math.sin(time * 2.6) * 3 + mid * 37
+    const radius = Math.min(1, H / 620) * (26 + Math.sin(time * 2.6) * 3 + mid * 37)
     const glow = ctx.createRadialGradient(x, y, 0, x, y, radius)
     for (const [stop, color] of [
       [0, '#fff'],
@@ -252,20 +245,21 @@ function filament(canvas) {
 function backdrop(scene, img, i) {
   const tex = new T.Texture(img)
   tex.needsUpdate = true
-  tex.generateMipmaps = false
-  tex.minFilter = T.LinearFilter
+  tex.generateMipmaps = true
+  tex.minFilter = T.LinearMipmapLinearFilter
   const material = new T.ShaderMaterial({
     uniforms: {
       plate: { value: tex },
       index: { value: i },
       fade: { value: 1 },
-      viewport: { value: new T.Vector2() },
+      edge: { value: 0 },
+      portal: { value: 0 },
     },
     transparent: true,
     depthWrite: false,
     vertexShader:
       'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `uniform sampler2D plate;uniform int index;uniform float fade;uniform vec2 viewport;varying vec2 v;
+    fragmentShader: `uniform sampler2D plate;uniform int index;uniform float fade;uniform float edge;uniform float portal;varying vec2 v;
   float hot(vec3 c){return smoothstep(.036,.16,c.r-c.b)*smoothstep(.03,.18,c.r-c.g);}
   void main(){
    vec3 c=texture2D(plate,v).rgb;
@@ -313,16 +307,19 @@ function backdrop(scene, img, i) {
      c*=.68;
     }
    }
-   // A soft reveal spreads from the moving light instead of superimposing two images.
-   float coverage=1.;
-   if(fade<1.){
-     vec2 uv=gl_FragCoord.xy/viewport;
-     vec2 center=vec2(.58,.65);
-     float d=length(uv-center);
-     float radius=mix(-.24,1.14,fade);
-     coverage=1.-smoothstep(radius-.24,radius+.24,d);
+   // Feather only exposed edges on the wide views. The glass entrance opens
+   // onto real geometry rendered behind the campus at the same camera position.
+   vec2 border=min(v,1.-v);
+   float coverage=mix(1.,smoothstep(.0,.135,border.x)*smoothstep(.0,.15,border.y),edge);
+   if(index==1 && edge>0.){
+     vec2 q=(v-vec2(.65,.48))*vec2(1.95,1.71);
+     coverage*=1.-edge*smoothstep(.65,1.04,length(q));
    }
-   gl_FragColor=vec4(c,coverage);
+   if(index==1 && portal>0.){
+     vec2 dist=abs((v-.5)*vec2(16.,9.)-vec2(4.05,-.76));
+     coverage*=1.-portal*(1.-smoothstep(.982,1.,max(dist.x/.795,dist.y/.611)));
+   }
+   gl_FragColor=vec4(c,fade*coverage);
   }`,
   })
   const plane = new T.Mesh(new T.PlaneGeometry(16, 9), material)
@@ -365,9 +362,20 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, antialias: true })
   renderer.autoClear = false
   renderer.setClearColor(0x020e19)
-  const camera = new T.PerspectiveCamera(44, 1, 0.03, 90)
+  const camera = new T.PerspectiveCamera(44, 1, 0.015, 1200)
   const pointer = watchPointer(canvas)
-  const thread = filament(overlay),
+  const order = sections.map((section) => Number(section.dataset.index))
+  const sets = createSets()
+  const stages = [
+    sets.sky.scene,
+    sets.avenue,
+    sets.hall,
+    sets.frame,
+    sets.jamb,
+    sets.office,
+    sets.cloud.scene,
+  ]
+  const thread = filament(overlay, order),
     cache = new Map(),
     pending = new Map()
   const lite = (navigator.hardwareConcurrency || 6) <= 4 || matchMedia('(pointer:coarse)').matches
@@ -378,7 +386,6 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     alive = true,
     last = 0
   const astana = new T.Vector3()
-  const shifts = rails.map((rail, i) => ([1, 3, 5].includes(i) ? new Float32Array(rail.length * 2) : null))
   let tilt,
     visibility = 1,
     fullWidth = false
@@ -409,8 +416,9 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       if (o.isInstancedMesh) o.dispose()
     })
   }
-  async function build(i) {
-    const img = await loadImage(i === 6 ? '/static/art/land.png' : sections[i].querySelector('img').src)
+  async function build(slot) {
+    const i = order[slot]
+    const img = await loadImage(i === 6 ? '/static/art/land.png' : sections[slot].querySelector('img').src)
     const scene = new T.Scene()
     const sky = new T.HemisphereLight(0xc2e6ff, 0x223850, 1.19)
     const key = new T.DirectionalLight(0xf1faff, 2.25)
@@ -420,30 +428,25 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     scene.add(sky, key, fill)
     backdrop(scene, img, i)
     let animate, earth
-    if (i === 0 || i === 4) animate = network(scene, i, lite, [...sections[i].querySelectorAll('.pin.node')])
+    if (i === 4) animate = network(scene, lite, [...sections[slot].querySelectorAll('.pin.node')])
     else if (i === 2) animate = sensor(scene)
     else if (i === 6) {
       earth = globe(scene, img, lite)
       stars(scene, lite)
-    } else animate = architecture(scene, i)
+    }
     const materials = new Map()
     scene.traverse((o) => {
       if (o.material) materials.set(o.material, [o.material.opacity, o.material.transparent])
     })
-    if (!alive || Math.abs(position - i) > 2) return dispose(scene)
-    // Upload and compile adjacent scenes before the first frame of a crossfade.
+    if (!alive || Math.abs(position - slot) > 2) return dispose(scene)
+    // Upload and compile adjacent scenes before the flight reaches them.
     for (const material of materials.keys()) {
       const tex = material.uniforms?.plate?.value
       if (tex) renderer.initTexture(tex)
     }
     renderer.compileAsync(scene, camera).catch(() => {})
-    if (earth) scene.userData.control = globeControl(sections[i].querySelector('.spots'), earth)
-    const pins = [...sections[i].querySelectorAll('.pin')].map((el) => ({
-      el,
-      x: +el.dataset.x,
-      y: +el.dataset.y,
-    }))
-    cache.set(i, { scene, earth, pins, animate, materials })
+    if (earth) scene.userData.control = globeControl(sections[slot].querySelector('.spots'), earth)
+    cache.set(slot, { scene, earth, pin: sections[slot].querySelector('.city'), animate, materials })
     dirty = true
   }
   function load(i) {
@@ -455,8 +458,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       )
     return pending.get(i)
   }
-  let prepared = -1,
-    revealed = 0
+  let prepared = -1
   function seek(v) {
     position = v
     dirty = true
@@ -470,79 +472,111 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       }
     for (const i of [n, n + 1, n - 1]) load(i)?.catch(() => {})
   }
-  // Orbit a short distance around the scene. Reproject the line and clickable markers
-  // by the same amount, so they stay registered to the landmark underneath them.
-  const point = new T.Vector3()
-  function perspective(i, t, pins, span) {
-    const amount = (i === 3 ? 0.128 : 0.084) * (1 - smooth(0, 0.32, t))
-    const yaw = -tilt.x * amount,
-      pitch = -tilt.y * amount * 0.62
-    const { x, y, z } = camera.position
-    const distance = z - 0.53 * (span * Math.abs(yaw) + (span / camera.aspect) * Math.abs(pitch))
+  function aim({ x, y, z, yaw = 0, pitch = 0 }, keepDepth = false) {
     camera.rotation.set(pitch, yaw, 0, 'YXZ')
-    camera.position.set(0, 0, distance).applyQuaternion(camera.quaternion)
-    camera.position.x += x
-    camera.position.y += y
+    camera.position.set(x, y, z).applyQuaternion(camera.quaternion)
     camera.updateMatrixWorld()
-    const delta = (u, v) => {
-      const px = (u - 0.5) * 16,
-        py = (0.5 - v) * 9
-      point.set(px, py, 0).project(camera)
-      point.x = (point.x - ((px - x) * camera.projectionMatrix.elements[0]) / z) * 0.5
-      point.y = (((py - y) * camera.projectionMatrix.elements[5]) / z - point.y) * 0.5
-      return point
-    }
-    rails[i].forEach(([u, v], k) => {
-      const shift = delta(u, v)
-      shifts[i][2 * k] = shift.x
-      shifts[i][2 * k + 1] = shift.y
-    })
-    for (const pin of pins) {
-      const shift = delta(pin.x, pin.y)
-      pin.el.style.translate = `${(shift.x * W).toFixed(1)}px ${(shift.y * H).toFixed(1)}px`
-    }
+    if (!keepDepth) renderer.clearDepth()
   }
-  function renderScene(i, enter, exit, alpha, time) {
-    const world = cache.get(i)
+  function renderScene(slot, pose, time) {
+    const world = cache.get(slot)
+    const { alpha, edge = 0, portal = 0 } = pose
     if (!world || alpha <= 0) return
-    const { animate, scene, earth, pins, materials } = world
-    const a = enter ? approach[i] : focus[i],
-      t = enter || exit
-    const zoom = t * (enter ? 0.32 : i === 0 ? 0.28 : i === 4 ? 0.48 : 0.4)
-    const span = Math.min(16, (9 * W) / H)
-    const offset = (16 - span) * (cropAnchor(i, W / H) - 0.5)
-    const limitX = (16 - span * (1 - zoom)) * 0.5
-    const limitY = (9 - Math.min(9, (16 * H) / W) * (1 - zoom)) * 0.5
-    camera.position.set(
-      T.MathUtils.clamp(lerp(offset, (a[0] - 0.5) * 16 - 0.08 * span * (1 - zoom), t), -limitX, limitX),
-      T.MathUtils.clamp((0.5 - a[1]) * 9 * t, -limitY, limitY),
-      11 * (1 - zoom),
-    )
-    camera.rotation.set(0, 0, 0)
-    if (shifts[i]) perspective(i, t, pins, span)
-    else camera.updateMatrixWorld()
+    const { animate, scene, earth, pin, materials } = world
+    // Inside the tower the certificates sit behind the mullions and in front of the back wall.
+    aim(pose, pose.inOffice)
+    const enter = ease(0, 0.88, slot - position),
+      exit = ease(0, 0.88, position - slot)
     if (earth) {
       const control = scene.userData.control
-      control.place(camera, position > 5.72)
+      control.place(camera, position > 5.83)
       earth.animate(enter, control.step(time), tilt)
       visibility = earth.markerVisibility(camera, astana)
       astana.project(camera)
-      const pin = pins[0].el
       pin.style.opacity = visibility
       pin.style.left = T.MathUtils.clamp((W * (1 + astana.x)) / 2, 30, W - 144) + 'px'
       pin.style.top = Math.max(110, (H * (1 - astana.y)) / 2) + 'px'
-    } else animate(enter, exit, time, t < 0.12 && !shifts[i] ? pointer.ray(camera) : null)
+    } else if (animate)
+      animate(enter, exit, time, Math.abs(position - slot) < 0.13 ? pointer.ray(camera) : null)
     for (const [m, [opacity, transparent]] of materials) {
       if (m.uniforms?.fade) {
         m.uniforms.fade.value = alpha
-        m.uniforms.viewport.value.set(canvas.width, canvas.height)
+        m.uniforms.edge.value = edge
+        m.uniforms.portal.value = portal
       } else {
         m.transparent = transparent || alpha < 1
         m.opacity = opacity * alpha
       }
     }
-    renderer.clearDepth()
     renderer.render(scene, camera)
+  }
+  function props(scene, pose) {
+    if (pose.alpha <= 0) return
+    aim(pose)
+    scene.traverse((o) => {
+      const m = o.material
+      if (!m) return
+      if (m.uniforms?.alpha) m.uniforms.alpha.value = pose.alpha
+      else {
+        m.userData.base ??= m.opacity
+        m.opacity = m.userData.base * pose.alpha
+        m.transparent = true
+      }
+    })
+    renderer.render(scene, camera)
+  }
+  function origin(slot) {
+    return (16 - Math.min(16, (9 * W) / H)) * (cropAnchor(order[slot], W / H) - 0.5)
+  }
+  function compose(i, t, time) {
+    if (t === 0 || !cache.has(i + 1) || t === 1 || !cache.has(i)) {
+      const slot = !cache.has(i) || (t === 1 && cache.has(i + 1)) ? i + 1 : i
+      renderScene(slot, { x: origin(slot), y: 0, z: 11, alpha: 1 }, time)
+      return
+    }
+    const path = flight(i, t, Math.min(16, (9 * W) / H), origin)
+    const drawFrom = () => renderScene(i, path.from, time)
+    const drawTo = () => renderScene(i + 1, path.to, time)
+    if (path.divide != null) {
+      // The moving wall hides the boundary while the lab and office share the frame.
+      const seam = T.MathUtils.clamp(path.divide, 0, 1) * W
+      renderer.setScissorTest(true)
+      if (seam < W) {
+        renderer.setScissor(seam, 0, W - seam, H)
+        drawTo()
+      }
+      if (seam > 0) {
+        renderer.setScissor(0, 0, seam, H)
+        drawFrom()
+      }
+      renderer.setScissorTest(false)
+      props(sets.jamb, path.jamb)
+      return
+    }
+    if (path.street) {
+      const { x, y, z } = path.street
+      sets.sky.mat.uniforms.origin.value.set(
+        0.5 - (x * camera.projectionMatrix.elements[0]) / (2 * z),
+        0.5 - (y * camera.projectionMatrix.elements[5]) / (2 * z),
+      )
+      props(sets.sky.scene, path.street)
+    }
+    drawTo()
+    if (path.street) props(sets.avenue, path.street)
+    if (path.hall) props(sets.hall, path.hall)
+    if (path.office) props(sets.office, path.office)
+    drawFrom()
+    if (path.entry) {
+      const [left, right] = sets.doors
+      left.position.x = -0.803 * path.entry.open
+      right.position.x = 0.803 * path.entry.open
+      props(sets.frame, path.entry)
+    }
+    if (path.dust) {
+      sets.cloud.mat.uniforms.phase.value = path.dust.phase
+      sets.cloud.scene.rotation.y = t * 1.37
+      props(sets.cloud.scene, path.dust)
+    }
   }
   function draw(now) {
     if (!alive) return
@@ -550,10 +584,11 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     if (document.hidden) return
     advance(now)
     const next = Math.round(position)
+    const interactive = [2, 4, 6].includes(order[next])
+    if (!dirty && !interactive && Number.isInteger(position)) return
     if (
       !dirty &&
-      revealed === next &&
-      !pointer.moving &&
+      !(interactive && pointer.moving) &&
       !cache.get(next)?.scene.userData.control?.moving &&
       now - last < (lite ? 48 : 30)
     )
@@ -563,29 +598,19 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     if (!cache.has(i) && !cache.has(i + 1)) return
     dirty = false
     tilt = pointer.tilt(Math.max(0, (now - last) * 0.001), fullWidth ? 0.4 : 0)
-    // Finish a short reveal even when the wheel stops exactly between chapters.
-    // The camera and thread stay under scroll control.
-    const step = Math.min(0.05, (now - last) / 1000) / 0.28
-    if (Math.abs(revealed - next) > 1 || Math.abs(revealed - next) <= step) revealed = next
-    else revealed += Math.sign(next - revealed) * step
     last = now
-    const blend = cache.has(i + 1) ? (cache.has(i) ? smooth(0, 1, revealed - i) : 1) : 0
     renderer.clear()
-    if (blend < 1) renderScene(i, 0, smooth(0, 0.65, t), 1, now / 1000)
-    if (blend > 0) renderScene(i + 1, 1 - smooth(0.35, 1, t), 0, blend, now / 1000)
-    thread.draw(position, now / 1000, i === 5 && blend > 0 ? astana : null, visibility, shifts)
+    compose(i, t, now * 0.001)
+    thread.draw(position, now * 0.001, i === 5 && cache.has(6) ? astana : null, visibility)
   }
   canvas.addEventListener(
     'webglcontextlost',
     () => {
       alive = false
       pointer.dispose()
-      for (const section of sections)
-        for (const pin of section.querySelectorAll('.pin')) {
-          pin.style.removeProperty('translate')
-          pin.style.removeProperty('opacity')
-        }
+      sections[6].querySelector('.city').style.removeProperty('opacity')
       for (const entry of cache.values()) dispose(entry.scene)
+      for (const stage of stages) dispose(stage)
       lost()
     },
     { once: true },
@@ -593,9 +618,9 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   resize()
   const initial = sections.findIndex((s) => s.classList.contains('active'))
   position = Math.max(0, initial)
-  revealed = position
   await load(position)
   seek(Math.max(0, initial))
+  for (const scene of stages) renderer.compileAsync(scene, camera).catch(() => {})
   draw(performance.now())
   return { seek, resize }
 }
