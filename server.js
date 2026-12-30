@@ -54,6 +54,9 @@ export function createApp({ dir = join(root, '.local'), password = process.env.B
     next()
   })
   app.use('/static', express.static(join(root, 'public'), { cacheControl: false }))
+  for (const font of ['manrope', 'golos-text']) {
+    app.use('/fonts/' + font, express.static(join(root, 'node_modules/@fontsource-variable', font)))
+  }
   for (const name of ['three.module.js', 'three.core.js']) {
     app.get('/vendor/' + name, (_, res) => res.sendFile(join(root, 'node_modules/three/build', name)))
   }

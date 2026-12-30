@@ -147,6 +147,12 @@ addEventListener('offline', () => ($('#offline').hidden = false))
 addEventListener('online', refresh)
 
 if ($('#journey')) initJourney()
+const study = $('.study')
+if (study && !reduced.matches) {
+  import('./study.js')
+    .then(({ attachStudy }) => attachStudy(study))
+    .catch((error) => console.warn('Static illustration', error))
+}
 async function initJourney() {
   const sections = $$('.scene'),
     scroll = $('.scroll'),

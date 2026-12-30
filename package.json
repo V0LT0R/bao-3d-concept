@@ -17,6 +17,8 @@
     "format": "prettier --write server.js admin.html lib public/*.js public/*.css tests scripts"
   },
   "dependencies": {
+    "@fontsource-variable/golos-text": "^6.0.0",
+    "@fontsource-variable/manrope": "^6.0.0",
     "express": "^5.3.0",
     "multer": "^2.5.0",
     "pdf-lib": "^1.17.1",

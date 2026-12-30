@@ -1,4 +1,5 @@
 import * as T from '/vendor/three.module.js'
+export { mesh, basic, lines, points, box, instances, steel }
 const tau = 2 * Math.PI
 export function random(seed) {
   return () => {

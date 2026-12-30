@@ -18,6 +18,9 @@ const errors = []
 async function page(options) {
   const p = await browser.newPage({ baseURL: base, viewport: { width: 1360, height: 768 }, ...options })
   p.on('pageerror', (e) => errors.push(e.message))
+  p.on('console', (message) => {
+    if (message.type() === 'error' && /WebGL|Shader Error/.test(message.text())) errors.push(message.text())
+  })
   p.setDefaultTimeout(8500)
   return p
 }
@@ -35,10 +38,11 @@ try {
   for (const type of ['publications', 'projects', 'certificates']) {
     await a.click('nav button[data-key="' + type + '"]')
     await a.click('#add')
-    await a.fill('[name=title]', 'Test ' + type)
+    await a.fill('[name=title]', type === 'projects' ? 'Астана' : 'Test ' + type)
     await a.fill('[name=topic]', 'Topic')
     await a.fill('[name=summary]', 'Test preview')
     await a.fill('[name=slug]', 'sample')
+    if (type === 'projects') await a.fill('[name=link]', 'https://bao-cv.com/projects.html')
     await a.check('[name=featured]')
     if (type === 'certificates') await a.setInputFiles('[name=image]', 'public/art/land.png')
     await a.click('#preview')
@@ -90,6 +94,21 @@ try {
   await p.waitForURL('**/uk/publications*')
   assert.equal(await p.getAttribute('html', 'data-theme'), 'light')
   console.log('WebGL, forward, reverse, menu skip, pause, graph, catalogue state, theme and language passed')
+  await p.goto('/ru/projects/sample')
+  await p.waitForSelector('.study.ready[data-model=city] canvas')
+  assert.equal(await p.locator('a[href*="bao-cv.com"]').count(), 0)
+  assert.ok(
+    await p.evaluate(async () => {
+      await document.fonts.ready
+      return ['Manrope Variable', 'Golos Text Variable'].every(
+        (name) =>
+          [...document.fonts].some((face) => face.family.includes(name) && face.status === 'loaded') &&
+          document.fonts.check('600 24px "' + name + '"', 'Астана'),
+      )
+    }),
+  )
+  assert.equal(await p.getAttribute('html', 'data-theme'), 'light')
+  console.log('Project links, local fonts and 3D city passed')
   const mobile = await page({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
   await mobile.goto('/ru/')
   await mobile.click('.burger')
@@ -115,6 +134,8 @@ try {
     assert.equal(await fallback.locator('.cinema').count(), 0)
     await fallback.click('#research .primary')
     await fallback.waitForURL('**/en/activity')
+    await fallback.waitForSelector('.study .fallback')
+    assert.equal(await fallback.isVisible('.study canvas'), false)
   }
   assert.deepEqual(errors, [])
   console.log('Mobile, document zoom and both fallback modes passed')
