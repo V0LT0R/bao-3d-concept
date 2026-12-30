@@ -1,5 +1,6 @@
 import * as T from '/vendor/three.module.js'
 import { sensor, globe, network, architecture, random } from './models.js'
+import { watchPointer } from './hover.js'
 
 const smooth = (a, b, x) => T.MathUtils.smoothstep(x, a, b)
 const lerp = T.MathUtils.lerp
@@ -155,7 +156,12 @@ function filament(canvas) {
     const i = Math.min(5, Math.floor(progress)),
       t = progress - i
     const mix = smooth(0, 1, t)
-    const mid = smooth(0.06, 0.43, t) * (1 - smooth(0.57, 0.95, t))
+    // Move the same light along a shallow arc across the hand-off between scenes.
+    // Derive the whole path from scroll, so going back retraces it exactly.
+    const mid = smooth(0.08, 0.4, t) * (1 - smooth(0.6, 0.94, t))
+    const travel = smooth(0.18, 0.82, t)
+    const arcX = lerp(0.38, 0.78, travel)
+    const arcY = 0.56 - 0.13 * Math.sin(travel * Math.PI)
     const w = Math.max(W, (H * 16) / 9),
       h = (w * 9) / 16
     const end = lerp([11, 8, 11, 10, 11, 11][i], [8, 11, 10, 11, 11, 8][i], mix)
@@ -171,8 +177,8 @@ function filament(canvas) {
       const z = 0.38 * Math.sin(k * 0.8 + progress)
       const view = 2 * (10 - z) * Math.tan((23 * Math.PI) / 180)
       const weight = Math.min(1, k / 7)
-      const sx = lerp(x, 0.58 + (k - 8) * 0.08, mid * weight)
-      const sy = lerp(y, 0.5 - 0.13 * Math.sin((k - 8) * 0.67), mid * weight)
+      const sx = lerp(x, arcX + (k - 8) * 0.09, mid * weight)
+      const sy = lerp(y, arcY - 0.1 * Math.sin((k - 8) * 0.67 + travel * Math.PI), mid * weight)
       p.set(((sx - 0.5) * view * W) / H, (0.5 - sy) * view, z)
     })
     ctx.clearRect(0, 0, W, H)
@@ -205,7 +211,22 @@ function filament(canvas) {
     path.getPoint(8 / 11, pos).project(camera)
     x = (W * (1 + pos.x)) / 2
     y = (H * (1 - pos.y)) / 2
-    const radius = 26 + Math.sin(time * 2.6) * 3 + mid * 48
+    if (mid > 0) {
+      ctx.save()
+      ctx.globalAlpha = mid
+      ctx.lineWidth = 2.1
+      ctx.strokeStyle = '#ffe2b8'
+      ctx.shadowBlur = 10
+      ctx.shadowColor = '#ff7234'
+      ctx.beginPath()
+      for (let j = 0; j <= 24; j++) {
+        path.getPoint((7.18 + (0.82 * j) / 24) / 11, pos).project(camera)
+        ctx.lineTo(W * (1 + pos.x) * 0.5, H * (1 - pos.y) * 0.5)
+      }
+      ctx.stroke()
+      ctx.restore()
+    }
+    const radius = 26 + Math.sin(time * 2.6) * 3 + mid * 37
     const glow = ctx.createRadialGradient(x, y, 0, x, y, radius)
     for (const [stop, color] of [
       [0, '#fff'],
@@ -229,12 +250,17 @@ function backdrop(scene, img, i) {
   tex.generateMipmaps = false
   tex.minFilter = T.LinearFilter
   const material = new T.ShaderMaterial({
-    uniforms: { plate: { value: tex }, index: { value: i }, fade: { value: 1 } },
+    uniforms: {
+      plate: { value: tex },
+      index: { value: i },
+      fade: { value: 1 },
+      viewport: { value: new T.Vector2() },
+    },
     transparent: true,
     depthWrite: false,
     vertexShader:
       'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `uniform sampler2D plate;uniform int index;uniform float fade;varying vec2 v;
+    fragmentShader: `uniform sampler2D plate;uniform int index;uniform float fade;uniform vec2 viewport;varying vec2 v;
   float hot(vec3 c){return smoothstep(.036,.16,c.r-c.b)*smoothstep(.03,.18,c.r-c.g);}
   void main(){
    vec3 c=texture2D(plate,v).rgb;
@@ -282,7 +308,16 @@ function backdrop(scene, img, i) {
      c*=.68;
     }
    }
-   gl_FragColor=vec4(c,fade);
+   // A soft reveal spreads from the moving light instead of superimposing two images.
+   float coverage=1.;
+   if(fade<1.){
+     vec2 uv=gl_FragCoord.xy/viewport;
+     vec2 center=vec2(.58,.65);
+     float d=length(uv-center);
+     float radius=mix(-.24,1.14,fade);
+     coverage=1.-smoothstep(radius-.24,radius+.24,d);
+   }
+   gl_FragColor=vec4(c,coverage);
   }`,
   })
   const plane = new T.Mesh(new T.PlaneGeometry(16, 9), material)
@@ -326,6 +361,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   renderer.autoClear = false
   renderer.setClearColor(0x020e19)
   const camera = new T.PerspectiveCamera(44, 1, 0.03, 90)
+  const pointer = watchPointer(canvas)
   const thread = filament(overlay),
     cache = new Map(),
     pending = new Map()
@@ -351,6 +387,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     camera.aspect = W / H
     camera.fov = (2 * Math.atan(Math.min(9, (16 * H) / W) / 22) * 180) / Math.PI
     camera.updateProjectionMatrix()
+    pointer.measure()
     dirty = true
   }
   function dispose(scene) {
@@ -403,7 +440,8 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       )
     return pending.get(i)
   }
-  let prepared = -1
+  let prepared = -1,
+    revealed = 0
   function seek(v) {
     position = v
     dirty = true
@@ -423,17 +461,18 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     const { animate, scene, marker, materials } = world
     const a = enter ? approach[i] : focus[i],
       t = enter || exit
-    const zoom = t * (enter ? 0.44 : i === 0 ? 0.36 : i === 4 ? 0.69 : 0.52)
+    const zoom = t * (enter ? 0.32 : i === 0 ? 0.28 : i === 4 ? 0.48 : 0.4)
     const span = Math.min(16, (9 * W) / H)
     const offset = (16 - span) * (cropAnchor(i, W / H) - 0.5)
+    const limitX = (16 - span * (1 - zoom)) * 0.5
+    const limitY = (9 - Math.min(9, (16 * H) / W) * (1 - zoom)) * 0.5
     camera.position.set(
-      lerp(offset, (a[0] - 0.5) * 16 - 0.08 * span * (1 - zoom), t),
-      (0.5 - a[1]) * 9 * t,
+      T.MathUtils.clamp(lerp(offset, (a[0] - 0.5) * 16 - 0.08 * span * (1 - zoom), t), -limitX, limitX),
+      T.MathUtils.clamp((0.5 - a[1]) * 9 * t, -limitY, limitY),
       11 * (1 - zoom),
     )
-    camera.rotation.z = (enter ? -1 : 1) * Math.sin(t * Math.PI) * 0.023
     camera.updateMatrixWorld()
-    animate(enter, exit, time)
+    animate(enter, exit, time, t < 0.12 && [0, 2, 4].includes(i) ? pointer.ray(camera) : null)
     if (marker) {
       marker.getWorldPosition(astana).project(camera)
       const pin = sections[6].querySelector('.city')
@@ -441,8 +480,10 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       pin.style.top = (H * (1 - astana.y)) / 2 + 'px'
     }
     for (const [m, [opacity, transparent]] of materials) {
-      if (m.uniforms?.fade) m.uniforms.fade.value = alpha
-      else {
+      if (m.uniforms?.fade) {
+        m.uniforms.fade.value = alpha
+        m.uniforms.viewport.value.set(canvas.width, canvas.height)
+      } else {
         m.transparent = transparent || alpha < 1
         m.opacity = opacity * alpha
       }
@@ -455,22 +496,29 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     requestAnimationFrame(draw)
     if (document.hidden) return
     advance(now)
-    if (!dirty && now - last < (lite ? 48 : 30)) return
+    const next = Math.round(position)
+    if (!dirty && revealed === next && now - last < (lite ? 48 : 30)) return
     const i = Math.min(5, Math.floor(position)),
       t = position - i
     if (!cache.has(i) && !cache.has(i + 1)) return
     dirty = false
+    // Finish a short reveal even when the wheel stops exactly between chapters.
+    // The camera and thread stay under scroll control.
+    const step = Math.min(0.05, (now - last) / 1000) / 0.28
+    if (Math.abs(revealed - next) > 1 || Math.abs(revealed - next) <= step) revealed = next
+    else revealed += Math.sign(next - revealed) * step
     last = now
-    const blend = cache.has(i + 1) ? (cache.has(i) ? smooth(0.3, 0.7, t) : 1) : 0
+    const blend = cache.has(i + 1) ? (cache.has(i) ? smooth(0, 1, revealed - i) : 1) : 0
     renderer.clear()
-    if (blend < 1) renderScene(i, 0, smooth(0, 0.53, t), 1, now / 1000)
-    if (blend > 0) renderScene(i + 1, 1 - smooth(0.47, 1, t), 0, blend, now / 1000)
+    if (blend < 1) renderScene(i, 0, smooth(0, 0.65, t), 1, now / 1000)
+    if (blend > 0) renderScene(i + 1, 1 - smooth(0.35, 1, t), 0, blend, now / 1000)
     thread.draw(position, now / 1000, i === 5 && blend > 0 ? astana : null)
   }
   canvas.addEventListener(
     'webglcontextlost',
     () => {
       alive = false
+      pointer.dispose()
       for (const entry of cache.values()) dispose(entry.scene)
       lost()
     },
@@ -479,6 +527,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   resize()
   const initial = sections.findIndex((s) => s.classList.contains('active'))
   position = Math.max(0, initial)
+  revealed = position
   await load(position)
   seek(Math.max(0, initial))
   draw(performance.now())

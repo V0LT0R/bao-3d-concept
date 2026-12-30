@@ -24,3 +24,10 @@ test('A pause preserves fractional progress and a direct jump resets inertia', (
   track.reset(6)
   assert.equal(track.step(6, 3037), 6)
 })
+
+test('A scrollbar drag across all sections catches up without jumping straight to the end', () => {
+  const track = follow(0)
+  assert.ok(track.step(6, 0) < 0.1)
+  for (let i = 1; i <= 100; i++) track.step(6, i * 17)
+  assert.ok(track.step(6, 1717) > 5.99)
+})

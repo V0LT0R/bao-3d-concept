@@ -14,7 +14,9 @@ export function follow(start, response = 0.082) {
       last = now
       const mix = 1 - Math.exp(-dt / response)
       // A large wheel delta must not skip the intermediate views in a single frame.
-      const range = 1.65 * response
+      // Keep single-step scrolling gentle, but catch up with long scrollbar drags.
+      const extra = Math.max(0, Math.abs(to - lead) - 1)
+      const range = Math.min(10, 1.65 + 5 * extra) * response
       lead += Math.max(-range, Math.min(range, to - lead)) * mix
       value += (lead - value) * mix
       if (Math.abs(to - value) + Math.abs(to - lead) < 0.00035) value = lead = to

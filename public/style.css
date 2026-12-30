@@ -614,7 +614,14 @@ form.search svg.i.search {
 .track a[aria-current]:before {
   background: var(--accent);
 }
-.track a[aria-current]:before {
+.track:after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: var(--progress, 0%);
+  transform: translateX(-50%);
+  background: var(--accent);
+  border-radius: 50%;
   width: 11px;
   height: 11px;
   outline: 1px solid var(--accent);
@@ -664,6 +671,13 @@ form.search svg.i.search {
   visibility: visible;
   opacity: var(--fade, 1);
 }
+.cinema .active .copy {
+  opacity: var(--caption, 1);
+  translate: 0 var(--shift, 0);
+  transition:
+    opacity 0.14s linear,
+    translate 0.22s ease-out;
+}
 .cinema .art {
   z-index: 3;
   pointer-events: none;
@@ -680,6 +694,45 @@ form.search svg.i.search {
 .cinema .copy.large {
   max-height: 70svh;
   overflow-y: auto;
+}
+/* Keep the masthead in place when opening a section or returning to the tour. */
+@view-transition {
+  navigation: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar {
+    view-transition-name: masthead;
+  }
+  ::view-transition-group(masthead),
+  ::view-transition-old(masthead),
+  ::view-transition-new(masthead) {
+    animation-duration: 0.26s;
+  }
+  ::view-transition-old(root) {
+    animation: page-out 0.22s ease-in both;
+  }
+  ::view-transition-new(root) {
+    animation: page-in 0.36s ease-out both;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
 }
 #offline {
   position: fixed;
@@ -1382,9 +1435,7 @@ dialog img {
     display: none;
   }
   .track:after {
-    position: absolute;
-    content: '';
-    left: var(--progress, 0%);
+    outline: none;
     width: 8px;
     height: 8px;
     border-radius: 100%;
@@ -1559,6 +1610,12 @@ dialog img {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 @media (min-width: 761px) and (aspect-ratio > 1/1) {
+  /* Keep text and navigation legible even when the camera is close to a bright surface. */
+  :root:not([data-theme='light']) .cinema #stage:after {
+    background:
+      linear-gradient(90deg, #010b16de 6%, #010b16b0 32%, #010b1680 41%, transparent 56%),
+      linear-gradient(#010b16ad, transparent 16%, transparent 76%, #010b16 100%);
+  }
   [data-theme='light'] .home :is(.art, #stage) {
     inset: calc(var(--header) + 4svh) var(--pad) auto auto;
     width: 47vw;

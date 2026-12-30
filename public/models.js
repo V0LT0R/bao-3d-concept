@@ -1,4 +1,5 @@
 import * as T from '/vendor/three.module.js'
+import { elasticGraph, localPointer } from './hover.js'
 export { mesh, basic, lines, points, box, instances, steel }
 const tau = 2 * Math.PI
 export function random(seed) {
@@ -227,17 +228,37 @@ export function sensor(scene) {
       0xc5e7ff,
       0.35,
     )
-  return (enter, exit, time) => {
+  const local = localPointer(pivot)
+  const center = new T.Vector3(),
+    drift = new T.Vector3()
+  const shifts = layers.map(() => new T.Vector3())
+  let last = 0
+  return (enter, exit, time, ray) => {
     pivot.rotation.y = -0.56 + enter * 0.86 - exit * 0.7 + Math.sin(time * 0.41) * 0.04
     unit.rotation.x = 0.46 + 0.35 * exit - 0.08 * enter
     const spread = 1 - enter * 0.85 - exit * 0.52
-    layers.forEach(
-      (l, i) =>
-        (l.position.y =
-          [-2.35, -0.32, 0.96, 2.19][i] * spread +
-          [-0.52, 0.04, 0.45, 0.65][i] * (1 - spread) +
-          Math.sin(time * 0.72 + i * 0.34) * 0.036),
-    )
+    const line = local(ray)
+    const mix = 1 - Math.exp(-Math.min(0.05, time - last) / 0.13)
+    last = time
+    layers.forEach((layer, i) => {
+      const y =
+        [-2.35, -0.32, 0.96, 2.19][i] * spread +
+        [-0.52, 0.04, 0.45, 0.65][i] * (1 - spread) +
+        Math.sin(time * 0.72 + i * 0.34) * 0.036
+      drift.set(0, 0, 0)
+      if (line) {
+        center.set(0, y, 0)
+        line.closestPointToPoint(center, drift).sub(center)
+        // The heavy base barely moves. The chip and clear cover lift independently.
+        const lift =
+          [0.06, 0.14, 0.23, 0.19][i] *
+          (1 - T.MathUtils.smoothstep(drift.length(), 0.25, i === 2 ? 1.55 : 2.6))
+        drift.set(drift.x * lift, lift, drift.z * lift)
+      }
+      const shift = shifts[i].lerp(drift, mix)
+      layer.position.set(shift.x, y + shift.y, shift.z)
+      layer.rotation.set(shift.z * 0.32, 0, -shift.x * 0.32)
+    })
   }
 }
 export function globe(scene, mask, lite) {
@@ -314,15 +335,21 @@ export function network(scene, i, lite, buttons) {
       if (!graph && i === 0 && (x < -2.6 || (x > -0.25 && x < 6.1))) continue
       const v = [x, y, z]
       if (graph) {
-        for (const q of vertices)
-          if ((q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2 < 1.52) links.push(q, v)
+        for (const [idx, q] of vertices.entries())
+          if ((q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2 < 1.52) links.push(idx, vertices.length)
       } else if (vertices.length && x - vertices.at(-1)[0] < 1.28 && x > vertices.at(-1)[0])
-        links.push(vertices.at(-1), v)
+        links.push(vertices.length - 1, vertices.length)
       vertices.push(v)
     }
   }
-  points(group, vertices, 0xb9e6ff, graph ? 0.026 : 0.031, 0.76)
-  lines(group, links, 0x76b3da, graph ? 0.135 : 0.18, true)
+  const particles = points(group, vertices, 0xb9e6ff, graph ? 0.026 : 0.031, 0.76)
+  const repel = elasticGraph(
+    group,
+    vertices.map((v) => new T.Vector3(...v)),
+    links,
+    graph ? 0.135 : 0.18,
+    particles,
+  )
   if (graph) {
     for (const b of buttons) {
       const { x, y, topic } = b.dataset
@@ -335,10 +362,11 @@ export function network(scene, i, lite, buttons) {
       }
     }
   }
-  return (enter, exit, time) => {
+  return (enter, exit, time, ray) => {
     group.rotation.x = Math.sin(time * 0.3) * 0.06 + enter * 0.43 + exit * 0.44
     group.rotation.y = Math.sin(time * 0.19) * 0.07 + exit * 0.25
     group.position.y = 0.08 * Math.sin(time * 0.48) + exit * 0.9
+    repel(ray, time)
   }
 }
 export function architecture(scene, i) {

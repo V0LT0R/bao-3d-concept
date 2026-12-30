@@ -2,6 +2,7 @@ import * as T from '/vendor/three.module.js'
 import { follow } from './motion.js'
 import { basic, mesh, instances, lines, random, sensor, globe, steel } from './models.js'
 import { city } from './city.js'
+import { elasticGraph, watchPointer } from './hover.js'
 
 const tau = Math.PI * 2
 function glowTexture() {
@@ -39,27 +40,29 @@ function constellation(group, beacon) {
         .setFromSphericalCoords(0.18 + rand() * 1.33, Math.acos(2 * rand() - 1), rand() * tau)
         .add(center)
       const r = rand() > 0.93 ? 0.054 : 0.013 + rand() * 0.011
-      for (const q of dots) if (p.distanceToSquared(q) < 0.24) threads.push(p.toArray(), q.toArray())
+      for (let j = 0; j < dots.length; j++)
+        if (p.distanceToSquared(dots[j]) < 0.24) threads.push(dots.length, j)
       dots.push(p)
       p.radius = r
     }
   }
-  instances(
+  const particles = instances(
     group,
     new T.IcosahedronGeometry(1, 1),
     steel(0x96c8eb),
     dots.map((v) => [...v.toArray(), v.radius, v.radius, v.radius]),
   )
-  lines(group, threads, 0x63adcf, 0.38, true)
+  const repel = elasticGraph(group, dots, threads, 0.38, particles)
   const orbit = new T.CatmullRomCurve3(
     hubs.map((p) => new T.Vector3(...p)),
     true,
   )
   mesh(group, new T.TubeGeometry(orbit, 160, 0.015, 6, true), basic(0xff7547))
   const light = beacon(group, 0.094)
-  return (p, t) => {
+  return (p, t, ray) => {
     light.position.copy(orbit.getPoint(p))
     group.rotation.set(0.18 + p * 0.36, p * 2.75 + Math.sin(t * 0.22) * 0.21, -0.18 + p * 0.28)
+    repel(ray, t)
   }
 }
 
@@ -122,9 +125,9 @@ async function model(kind, group, beacon) {
     const animate = sensor(group)
     group.children[0].position.set(0, 0.03, 0)
     group.rotation.order = 'YXZ'
-    return (p, t) => {
+    return (p, t, ray) => {
       group.rotation.y = 0.3 - p * 0.88
-      animate(0.19 * (1 - p), p * 0.85, t)
+      animate(0.19 * (1 - p), p * 0.85, t, ray)
     }
   }
   if (kind === 'globe') {
@@ -167,6 +170,7 @@ export async function attachStudy(panel) {
   }
   const kind = panel.dataset.model
   const animate = await model(kind, stage, beacon)
+  const pointer = ['sensor', 'network'].includes(kind) ? watchPointer(canvas) : null
   const events = [...document.querySelectorAll('.event')]
   const motion = follow(0, 0.091)
   let visible = false,
@@ -185,6 +189,7 @@ export async function attachStudy(panel) {
     camera.aspect = w / h
     camera.position.z = Math.max(1, 1.25 / camera.aspect) * (kind === 'city' ? 11.55 : 11.45)
     camera.updateProjectionMatrix()
+    pointer?.measure()
     marks = events.map((el) => el.getBoundingClientRect().top + scrollY + el.offsetHeight / 2)
     measure = true
   }
@@ -198,8 +203,12 @@ export async function attachStudy(panel) {
       }
       return max > 0 ? T.MathUtils.clamp(scrollY / max, 0, 1) : 0
     }
-    // Follow the actual heights of the translated timeline entries.
-    const y = scrollY + Math.min(innerHeight * 0.46, marks[0] || 0)
+    // At the edges the first and last rows cannot both reach the middle of the viewport.
+    if (max <= 0 || marks.length === 1) return 0
+    const center = innerHeight * 0.46
+    const first = Math.min(center, marks[0])
+    const last = Math.max(center, marks.at(-1) - max)
+    const y = scrollY + T.MathUtils.lerp(first, last, T.MathUtils.clamp(scrollY / max, 0, 1))
     const i = marks.findIndex((m) => m >= y)
     if (i <= 0) return i === 0 ? 0 : 1
     return (i - 1 + (y - marks[i - 1]) / (marks[i] - marks[i - 1])) / (marks.length - 1)
@@ -211,12 +220,16 @@ export async function attachStudy(panel) {
       target = read()
       measure = false
     }
-    if (progress === target && now - last < 32) return
+    const ray = pointer?.ray(camera)
+    if (progress === target && !ray && now - last < 32) return
     last = now
     progress = motion.step(target, now)
-    animate(progress, now * 0.001)
+    animate(progress, now * 0.001, ray)
     renderer.render(scene, camera)
-    panel.classList.add('ready')
+    if (!panel.classList.contains('ready')) {
+      panel.classList.add('ready')
+      pointer?.measure()
+    }
   }
   function start() {
     cancelAnimationFrame(frame)
@@ -235,6 +248,7 @@ export async function attachStudy(panel) {
     cancelAnimationFrame(frame)
     observer.disconnect()
     sizeObserver.disconnect()
+    pointer?.dispose()
     removeEventListener('scroll', onScroll)
     removeEventListener('resize', resize)
     document.removeEventListener('visibilitychange', start)
@@ -246,10 +260,13 @@ export async function attachStudy(panel) {
     renderer.dispose()
     glow.dispose()
     panel.classList.remove('ready')
+    panel.querySelector('.year-label')?.replaceChildren()
+    events.forEach((el) => el.classList.remove('reading'))
   }
   resize()
   progress = motion.reset(read())
   observer.observe(panel)
+  sizeObserver.observe(panel)
   sizeObserver.observe(panel.parentElement)
   addEventListener('resize', resize)
   addEventListener('scroll', onScroll, { passive: true })

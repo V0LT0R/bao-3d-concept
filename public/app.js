@@ -244,7 +244,14 @@ async function initJourney() {
       const hash = '#' + sections[index].id
       if (location.hash !== hash && (location.hash || index)) history.replaceState(history.state, '', hash)
     }
-    sections[current].style.setProperty('--fade', fade)
+    const active = sections[current]
+    active.style.setProperty('--fade', fade)
+    // A wheel can stop between two chapters. Restore the nearest caption without moving the page.
+    const settled = !flight && Math.abs(target - progress) < 0.014
+    const opacity = settled ? 1 : 1 - clamp((Math.abs(visual - index) - 0.17) / 0.28)
+    active.style.setProperty('--caption', opacity)
+    active.style.setProperty('--shift', (index - visual) * 34 * (1 - opacity) + 'px')
+    active.querySelector('.spots').inert = cinema && fade < 0.5
     track.style.setProperty('--progress', (progress / 6) * 100 + '%')
     renderer?.seek(visual)
   }
@@ -276,7 +283,10 @@ async function initJourney() {
   }
   function stop() {
     if (auto) autoplay(false)
-    if (flight) cancelFlight()
+    if (flight) {
+      cancelFlight()
+      sync()
+    }
   }
   function go(index, tour = false, instant = false) {
     if (!tour) autoplay(false)

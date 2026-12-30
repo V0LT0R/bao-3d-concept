@@ -58,6 +58,26 @@ try {
   const p = await page()
   await p.goto('/ru/')
   await p.waitForSelector('.cinema')
+  const samples = await p.evaluate(async () => {
+    const track = document.querySelector('.track')
+    const history = []
+    scrollTo(0, innerHeight * 0.5)
+    const start = performance.now()
+    do {
+      await new Promise(requestAnimationFrame)
+      history.push(parseFloat(track.style.getPropertyValue('--progress')))
+    } while (performance.now() - start < 1250)
+    return history
+  })
+  assert.ok(samples.some((n) => n > 0 && n < 8))
+  await p.waitForFunction(
+    () => document.querySelector('#career.active')?.style.getPropertyValue('--caption') === '1',
+  )
+  assert.equal(await p.evaluate(() => scrollY), 384)
+  await p.evaluate(() => scrollTo(0, 0))
+  await p.waitForFunction(
+    () => parseFloat(document.querySelector('.track').style.getPropertyValue('--progress')) === 0,
+  )
   await p.click('#next')
   await p.waitForSelector('#career.active')
   await p.waitForTimeout(1000)
@@ -109,6 +129,60 @@ try {
   )
   assert.equal(await p.getAttribute('html', 'data-theme'), 'light')
   console.log('Project links, local fonts and 3D city passed')
+  for (const [route, kind] of [
+    ['about', 'network'],
+    ['activity', 'sensor'],
+  ]) {
+    await p.goto('/uk/' + route)
+    const panel = p.locator('.study.ready[data-model="' + kind + '"]')
+    await panel.hover()
+    await p.mouse.move(30, 30, { steps: 8 })
+    assert.ok(await panel.locator('canvas').isVisible())
+  }
+  const movement = await p.evaluate(async () => {
+    const T = await import('/vendor/three.module.js')
+    const { elasticGraph } = await import('/static/hover.js')
+    const { sensor, instances } = await import('/static/models.js')
+    const group = new T.Group()
+    const dots = [new T.Vector3(0.15, 0, 0), new T.Vector3(3, 0, 0)]
+    const mesh = instances(
+      group,
+      new T.BoxGeometry(),
+      new T.MeshBasicMaterial(),
+      dots.map((v) => v.toArray()),
+    )
+    const repel = elasticGraph(group, dots, [0, 1], 0.35, mesh)
+    const edges = group.children.find((o) => o.isLineSegments).geometry.attributes.position
+    const ray = new T.Ray(new T.Vector3(0, 0, 10), new T.Vector3(0, 0, -1))
+    const device = new T.Group()
+    const animate = sensor(device)
+    const unit = device.children[0]
+    // Aim past the edge of the raised CPU, well above the base.
+    unit.position.set(-0.45, -0.88, 0)
+    const layers = unit.children[0].children
+    const sample = () => [
+      mesh.instanceMatrix.array[12],
+      edges.getX(0),
+      edges.getX(1),
+      ...layers.map((l) => Math.hypot(l.position.x, l.position.z)),
+    ]
+    for (let i = 1; i <= 120; i++) {
+      repel(ray, i / 60)
+      animate(0, 0, i / 60, ray)
+    }
+    const hover = sample()
+    for (let i = 121; i <= 240; i++) {
+      repel(null, i / 60)
+      animate(0, 0, i / 60, null)
+    }
+    return [hover, sample()]
+  })
+  const [hover, rest] = movement
+  assert.ok(hover[0] > 0.25 && hover[0] === hover[1] && hover[2] === 3)
+  assert.ok(Math.abs(rest[0] - 0.15) < 0.0001)
+  assert.ok(hover[5] > hover[3] + 0.01)
+  assert.ok(rest.slice(3).every((x) => Math.abs(x) < 0.0001))
+  console.log('Pointer repulsion, connected edges, individual sensor layers and return to rest passed')
   const mobile = await page({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
   await mobile.goto('/ru/')
   await mobile.click('.burger')
