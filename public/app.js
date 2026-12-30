@@ -44,10 +44,27 @@ function openPin(pin){
  text.textContent=pin.dataset.info||pin.ariaLabel
  if(pin.dataset.link)text.href=pin.dataset.link
  tip.replaceChildren(tag,text)
+ if(pin.dataset.link){
+  const catalog=pin.dataset.link.slice(0,pin.dataset.link.lastIndexOf('/'))
+  if(pin.dataset.thumb){
+   const img=new Image()
+   img.src='/media/'+pin.dataset.thumb
+   img.alt=''
+   tip.prepend(img)
+  }
+  const extra=JSON.parse(pin.dataset.group)
+  if(+pin.dataset.total>5)extra.push({slug:'',title:labels.all})
+  for(const r of extra){
+   const link=document.createElement('a')
+   link.href=catalog+(r.slug?'/'+r.slug:'')
+   link.textContent=r.title
+   tip.append(link)
+  }
+ }
  tip.hidden=false
  const rect=pin.getBoundingClientRect()
  tip.style.left=Math.max(12,Math.min(innerWidth-tip.offsetWidth-12,rect.x-40))+'px'
- tip.style.top=(rect.y>tip.offsetHeight+92?rect.y-tip.offsetHeight-12:rect.bottom+12)+'px'
+ tip.style.top=Math.max(10,Math.min(innerHeight-tip.offsetHeight-10,rect.y>tip.offsetHeight+92?rect.y-tip.offsetHeight-12:rect.bottom+12))+'px'
  if(pin.dataset.link)text.focus({preventScroll:true})
 }
 for(const pin of $$('button.pin'))pin.onclick=()=>openPin(pin)

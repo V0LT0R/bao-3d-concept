@@ -66,7 +66,7 @@ small{color:var(--accent)}
 .copy em{font-size:1.085em}
 #career .copy em,#certificates .copy em,#contacts .copy em{font-size:.98em}
 #projects .copy h2 span{letter-spacing:-.045em}
-.search svg.i.search{padding:0;background:transparent;border-radius:0;width:1.18em}
+form.search svg.i.search{padding:0;background:transparent;border-radius:0;width:1.18em}
 #projects .copy h2 span{font-size:.69em;line-height:1.5}
 .copy p,.contacts{font-size:min(1.44vw,2.72vh);line-height:1.44;letter-spacing:-.015em;max-width:30vw}
 .copy .actions{margin-top:min(2.72vw,5vh)}
@@ -87,6 +87,10 @@ small{color:var(--accent)}
 .tip a{display:flex;align-items:center;gap:.8em}
 .tip a:after{content:"↗"}
 .tip a:hover{color:var(--accent)}
+.tip{max-height:65svh;overflow:auto}
+.tip img{width:100%;height:105px;object-fit:contain;margin-bottom:1em}
+.tip a+a{border-top:1px solid var(--line);padding-top:.7em;margin-top:.7em}
+@media(min-width:961px){#contacts .copy em{font-size:.91em}}
 .tour{position:fixed;z-index:8;inset:auto var(--pad) 5.9vh;pointer-events:none}
 .tour>*{pointer-events:auto}
 .scroll{gap:.85em;color:var(--muted)}
