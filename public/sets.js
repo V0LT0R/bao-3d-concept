@@ -132,80 +132,6 @@ function avenue() {
   return finish()
 }
 
-function corridor() {
-  const { panel, finish } = set()
-  // Each bay is physically closer than the next. The camera passes through the centre.
-  for (let j = 0; j < 8; j++) {
-    const z = -0.17 - j * 0.32
-    panel(0, -0.625, z, 1.98, 0.04, 0.318, 0x233846)
-    panel(0, 0.571, z, 0.88, 0.009, 0.007, 0x466078, true)
-    panel(0, 0.621, z, 1.98, 0.04, 0.318, 0x13202f)
-    for (let k = -2; k <= 2; k++) panel(k * 0.38, -0.602, z, 0.002, 0.002, 0.32, 0x55768e, true)
-    for (const s of [-1, 1]) {
-      panel(s * 0.955, 0, z, 0.045, 1.27, 0.316, graphite)
-      panel(s * 0.928, 0.03, z, 0.02, 1.22, 0.018, steel)
-      panel(s * 0.907, 0.12, z, 0.029, 0.59, 0.27, 0x284557)
-      for (let i = 0; i < 5; i++)
-        panel(s * 0.891, 0.1 + i * 0.049, z, 0.004, 0.006, 0.234, i === 3 ? 0xffbc79 : 0x6f9eb5, true)
-      panel(s * 0.62, 0.58, z, 0.048, 0.018, 0.303, strip, true)
-      panel(s * 0.866, -0.573, z, 0.015, 0.015, 0.308, 0xffbd88, true)
-      panel(s * 0.759, -0.19, z, 0.36, 0.065, 0.32, steel)
-      panel(s * 0.6, -0.204, z, 0.014, 0.018, 0.317, strip, true)
-      panel(s * 0.801, -0.381, z, 0.26, 0.36, 0.316, graphite)
-      panel(s * 0.74, -0.158, z, 0.129, 0.012, 0.231, 0x172736)
-      if (j % 2 === 0) {
-        panel(s * 0.75, -0.12, z, 0.024, 0.067, 0.018, steel)
-        panel(s * 0.75, -0.035, z, 0.022, 0.139, 0.224, 0x3691ad, true)
-        panel(s * 0.75, -0.035, z, 0.031, 0.122, 0.21, 0x0b3146, true)
-        for (let n = 0; n < 4; n++)
-          panel(
-            s * 0.73,
-            -0.069 + n * 0.012,
-            z - 0.025,
-            0.016,
-            0.003,
-            0.105 + 0.02 * n,
-            n === 0 ? amber : strip,
-            true,
-          )
-      }
-      panel(s * 0.41, -0.601, z, 0.019, 0.005, 0.285, 0x6c97ac, true)
-    }
-  }
-  return finish()
-}
-function entrance() {
-  const { panel, finish } = set()
-  for (const side of [-1, 1]) {
-    panel(side * 0.875, 0, 0.01, 0.16, 1.52, 0.12, graphite)
-    panel(side * 0.804, 0, 0.08, 0.024, 1.23, 0.022, silver)
-    panel(side * 0.784, 0, 0.075, 0.009, 1.16, 0.009, strip, true)
-    panel(0, side * 0.691, 0.012, 1.87, 0.17, 0.13, graphite)
-    panel(0, side * 0.608, 0.078, 1.65, 0.018, 0.017, steel)
-    panel(side * 0.668, 0.73, 0.088, 0.385, 0.016, 0.01, amber, true)
-    panel(side * 0.735, -0.125, 0.102, 0.04, 0.106, 0.026, steel)
-  }
-  panel(0, 0.614, 0.095, 1.55, 0.012, 0.018, strip, true)
-  const frame = finish()
-  const doors = [-1, 1].map((side) => {
-    const leaf = set()
-    leaf.panel(side * 0.015, 0, 0.034, 0.032, 1.205, 0.026, steel)
-    leaf.panel(side * 0.03, 0, 0.047, 0.004, 1.205, 0.005, strip, true)
-    leaf.panel(side * 0.084, -0.045, 0.063, 0.018, 0.24, 0.018, silver)
-    leaf.panel(side * 0.42, -0.04, 0.054, 0.75, 0.018, 0.004, 0x8dbbc9, true)
-    const group = leaf.finish()
-    group.remove(...group.children.filter((o) => o.isLight))
-    const glass = new T.Mesh(
-      new T.PlaneGeometry(0.78, 1.2),
-      new T.MeshBasicMaterial({ color: 0x4b92b8, transparent: true, opacity: 0.32, depthWrite: false }),
-    )
-    glass.position.set(side * 0.39, 0, 0.03)
-    group.add(glass)
-    frame.add(group)
-    return group
-  })
-  return { frame, doors }
-}
 function partition() {
   const { panel, finish } = set()
   // A close jamb and ceiling rails separate the laboratory from the display room.
@@ -304,8 +230,6 @@ export function createSets() {
   return {
     sky: skyline(),
     avenue: avenue(),
-    hall: corridor(),
-    ...entrance(),
     jamb: partition(),
     office: office(),
     cloud: cloud(),

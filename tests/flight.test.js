@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { flight } from '../public/flight.js'
+import { flight, entrance } from '../public/flight.js'
 
 const origin = (slot) => 0.18 * slot
 const pose = (leg, t) => flight(leg, t, 16, origin)
@@ -41,7 +41,7 @@ test('The city leads through the campus to the lab and the next office, then rec
   assert.ok(pose(0, 0.25).from.x > origin(0))
   assert.ok(pose(0, 0.25).street.z > pose(0, 0.75).street.z)
   const approach = pose(1, 0.2)
-  const inside = pose(1, 0.5)
+  const inside = pose(1, 0.61)
   assert.equal(approach.entry.open, 0)
   assert.ok(approach.entry.z > 0)
   assert.equal(inside.entry.open, 1)
@@ -53,4 +53,26 @@ test('The city leads through the campus to the lab and the next office, then rec
     assert.ok(pose(leg, 0.6).from.z > pose(leg, 0.3).from.z)
     assert.ok(pose(leg, 0.6).to.z > pose(leg, 0.3).to.z)
   }
+})
+
+test('The lens stays on the glass opening and crosses it only after the doors part', () => {
+  const frames = Array.from({ length: 501 }, (_, n) => pose(1, n / 500))
+  let prior = frames[0]
+  for (const view of frames.slice(1)) {
+    const { entry, hall, from, to } = view
+    assert.ok(entry.z < prior.entry.z)
+    assert.ok(entry.open >= prior.entry.open)
+    assert.ok(to.z < prior.to.z)
+    assert.equal(hall.z, entry.z)
+    assert.ok(Math.abs(from.x - entrance.x - entry.x) < 1e-8)
+    assert.ok(Math.abs(from.y - entrance.y - entry.y) < 1e-8)
+    if (entry.open > 0) assert.equal(from.slope, 0)
+    if (Math.abs(entry.z) < 0.12) {
+      assert.equal(entry.open, 1)
+      assert.ok(Math.abs(entry.x) < 0.002 && Math.abs(entry.y) < 0.002)
+    }
+    prior = view
+  }
+  assert.equal(frames[0].from.slope, 1)
+  assert.equal(frames.at(-1).to.backdrop, 1)
 })

@@ -304,10 +304,10 @@ async function initJourney() {
     const start = cinema ? progress * sectionY(1) : scrollY,
       dest = sectionY(i),
       delta = dest - start
+    const doorway = Math.min(current, i) === 1 && Math.max(current, i) === 2
+    const pace = cinema ? (doorway ? 1760 : 1340) : 650
     const duration =
-      reduced.matches || instant
-        ? 0
-        : Math.min(2650, (cinema ? 1340 : 650) * Math.sqrt(Math.abs(delta) / sectionY(1)))
+      reduced.matches || instant ? 0 : Math.min(2650, pace * Math.sqrt(Math.abs(delta) / sectionY(1)))
     pending = false
     let last = performance.now(),
       elapsed = 0

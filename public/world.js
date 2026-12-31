@@ -1,7 +1,8 @@
 import * as T from '/vendor/three.module.js'
 import { sensor, globe, network, random } from './models.js'
 import { createSets } from './sets.js'
-import { flight, ease } from './flight.js'
+import { flight, ease, entrance } from './flight.js'
+import { campus } from './campus.js'
 import { watchPointer } from './hover.js'
 import { globeControl } from './globe-control.js'
 
@@ -38,10 +39,10 @@ const rails = [
     [0.62, 0.727],
     [0.69, 0.697],
     [0.71, 0.63],
-    [0.753, 0.58],
-    [0.751, 0.57],
-    [0.754, 0.565],
-    [0.76, 0.56],
+    [0.754, 0.58],
+    [0.765, 0.57],
+    [0.765, 0.565],
+    [0.765, 0.56],
   ],
   [
     [-0.1, 0.94],
@@ -61,14 +62,14 @@ const rails = [
     [-0.1, 1.08],
     [0.17, 0.83],
     [0.335, 0.776],
-    [0.44, 0.68],
-    [0.462, 0.54],
-    [0.54, 0.464],
-    [0.7, 0.414],
-    [0.774, 0.374],
-    [0.759, 0.281],
-    [0.81, 0.169],
-    [0.9, 0.1],
+    [0.456, 0.675],
+    [0.505, 0.541],
+    [0.695, 0.566],
+    [0.765, 0.431],
+    [0.749, 0.382],
+    [0.731, 0.334],
+    [0.784, 0.232],
+    [0.874, 0.159],
     [1.1, -0.05],
   ],
   [
@@ -136,7 +137,7 @@ function filament(canvas, order) {
     camera.aspect = w / h
     camera.updateProjectionMatrix()
   }
-  function draw(progress, time, astana, visibility) {
+  function draw(progress, time, astana, visibility, guide) {
     const i = Math.min(5, Math.floor(progress)),
       t = progress - i
     const mix = ease(0, 1, t)
@@ -146,15 +147,16 @@ function filament(canvas, order) {
     // visible through the doors, across the room and along the return journey.
     const routes = [
       [0.9, 0.66, 0.63, 0.54],
-      [0.625, 0.525, 0.52, 0.52],
+      [0.589, 0.532, 0.49, 0.508],
       [0.57, 0.49, 0.74, 0.71],
       [0.51, 0.5, 0.729, 0.32],
       [0.65, 0.36, 0.57, 0.46],
       [0.585, 0.43, 0.651, 0.525],
     ]
     const [x0, y0, x1, y1] = routes[i]
-    const arcX = lerp(x0, x1, travel)
-    const arcY = lerp(y0, y1, travel)
+    const arcX = guide?.x ?? lerp(x0, x1, travel)
+    const arcY = guide?.y ?? lerp(y0, y1, travel)
+    const focus = guide ? ease(0, 0.14, t) * (1 - ease(0.87, 1, t)) : mid
     const w = Math.max(W, (H * 16) / 9),
       h = (w * 9) / 16
     const ends = [11, 8, 11, 10, 11, 11, 8]
@@ -172,8 +174,8 @@ function filament(canvas, order) {
       const z = 0.38 * Math.sin(k * 0.8 + progress)
       const view = 2 * (10 - z) * Math.tan((23 * Math.PI) / 180)
       const weight = Math.min(1, k / 7)
-      const sx = lerp(x, arcX + (k - 8) * 0.09, mid * weight)
-      const sy = lerp(y, arcY - 0.072 * Math.sin((k - 8) * 0.6) + 0.018 * (8 - k), mid * weight)
+      const sx = lerp(x, arcX + (k - 8) * 0.09, focus * weight)
+      const sy = lerp(y, arcY - 0.072 * Math.sin((k - 8) * 0.6) + 0.018 * (8 - k), focus * weight)
       p.set(((sx - 0.5) * view * W) / H, (0.5 - sy) * view, z)
     })
     ctx.clearRect(0, 0, W, H)
@@ -224,7 +226,7 @@ function filament(canvas, order) {
       ctx.stroke()
       ctx.restore()
     }
-    const radius = Math.min(1, H / 620) * (26 + Math.sin(time * 2.6) * 3 + mid * 37)
+    const radius = Math.min(1, H / 620) * (26 + Math.sin(time * 2.6) * 3 + mid * (guide ? 9 : 37))
     const glow = ctx.createRadialGradient(x, y, 0, x, y, radius)
     for (const [stop, color] of [
       [0, '#fff'],
@@ -254,12 +256,14 @@ function backdrop(scene, img, i) {
       fade: { value: 1 },
       edge: { value: 0 },
       portal: { value: 0 },
+      doorway: { value: new T.Vector3(entrance.x, entrance.y, entrance.width) },
+      ripple: { value: 0 },
     },
     transparent: true,
     depthWrite: false,
     vertexShader:
       'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `uniform sampler2D plate;uniform int index;uniform float fade;uniform float edge;uniform float portal;varying vec2 v;
+    fragmentShader: `uniform sampler2D plate;uniform int index;uniform float fade;uniform float edge;uniform float portal,ripple;uniform vec3 doorway;varying vec2 v;
   float hot(vec3 c){return smoothstep(.036,.16,c.r-c.b)*smoothstep(.03,.18,c.r-c.g);}
   void main(){
    vec3 c=texture2D(plate,v).rgb;
@@ -271,6 +275,24 @@ function backdrop(scene, img, i) {
     room*=.78+.22*sin(6.28*v.y);
     vec3 lab=mix(texture2D(plate,v+vec2(.0,.026)).rgb,texture2D(plate,v-vec2(.0,.026)).rgb,.5);
     c=mix(mix(c,lab,hot(c)),room,m);
+   }else if(index==3){
+     // Mask the three visible stretches of the Esil separately so neither
+     // the arch nor the lattice of the footbridge moves with the reflections.
+     float x=v.x;
+     float front=smoothstep(.55,.57,x)*(1.-smoothstep(.663,.685,x));
+     front*=smoothstep(.494+.113*x,.506+.113*x,y)*(1.-smoothstep(.431+.222*x,.45+.222*x,y));
+     float middle=1.-smoothstep(.015,.045,abs(x-(.731-.93*(y-.41))));
+     middle*=smoothstep(.428,.45,y)*(1.-smoothstep(.475,.505,y));
+     float bend=1.-smoothstep(.008,.031,abs(x-(.581+1.33*(y-.308))));
+     bend*=smoothstep(.307,.347,y)*(1.-smoothstep(.374,.393,y));
+     float water=max(front,max(middle,bend));
+     float wave=.55*sin(y*891.+ripple+x*52.)+.45*sin(1133.*y-1.3*ripple+93.*x);
+     c=texture2D(plate,v+vec2(.0015,.00054)*water*wave).rgb;
+     // Cool architectural highlights, retaining the warm promenade lights.
+     float skyward=1.-smoothstep(.24,.52,y);
+     float glass=smoothstep(.19,.74,c.b)*skyward;
+     c+=vec3(-.04,.035,.09)*glass;
+     c*=mix(vec3(1.),vec3(.88,.96,1.045),smoothstep(.27,.52,x)*skyward);
    }else if(index==6){
     c=vec3(.008,.055,.095);
    }else{
@@ -279,7 +301,7 @@ function backdrop(scene, img, i) {
     if(index==1)enabled=smoothstep(.55,.61,y);
     if(index==5)enabled=smoothstep(.67,.73,y);
     float mask=hot(c);
-    if(index==3||index==5){
+    if(index==5){
      float warmth=smoothstep(.0,.18,c.r-c.b);
      if(warmth>0.){
       vec3 avg=vec3(.0);
@@ -316,8 +338,8 @@ function backdrop(scene, img, i) {
      coverage*=1.-edge*smoothstep(.65,1.04,length(q));
    }
    if(index==1 && portal>0.){
-     vec2 dist=abs((v-.5)*vec2(16.,9.)-vec2(4.05,-.76));
-     coverage*=1.-portal*(1.-smoothstep(.982,1.,max(dist.x/.795,dist.y/.611)));
+     vec2 dist=abs((v-.5)*vec2(16.,9.)-doorway.xy)*1672./doorway.z;
+     coverage*=1.-portal*(1.-smoothstep(1.,1.009,max(dist.x/334.,dist.y/233.)));
    }
    gl_FragColor=vec4(c,fade*coverage);
   }`,
@@ -366,15 +388,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   const pointer = watchPointer(canvas)
   const order = sections.map((section) => Number(section.dataset.index))
   const sets = createSets()
-  const stages = [
-    sets.sky.scene,
-    sets.avenue,
-    sets.hall,
-    sets.frame,
-    sets.jamb,
-    sets.office,
-    sets.cloud.scene,
-  ]
+  const stages = [sets.sky.scene, sets.avenue, sets.jamb, sets.office, sets.cloud.scene]
   const thread = filament(overlay, order),
     cache = new Map(),
     pending = new Map()
@@ -409,6 +423,10 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   }
   function dispose(scene) {
     scene.userData.control?.dispose()
+    if (scene.userData.campus) {
+      dispose(scene.userData.campus.frame)
+      dispose(scene.userData.campus.hall)
+    }
     scene.traverse((o) => {
       o.geometry?.dispose()
       o.material?.uniforms?.plate?.value.dispose()
@@ -418,7 +436,10 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   }
   async function build(slot) {
     const i = order[slot]
-    const img = await loadImage(i === 6 ? '/static/art/land.png' : sections[slot].querySelector('img').src)
+    const images = [i === 6 ? '/static/art/land.png' : sections[slot].querySelector('img').src]
+    if (i === 1)
+      images.push('/static/art/entrance.webp', '/static/art/laboratory.webp', '/static/art/atrium.webp')
+    const [img, doors, lab, outside] = await Promise.all(images.map(loadImage))
     const scene = new T.Scene()
     const sky = new T.HemisphereLight(0xc2e6ff, 0x223850, 1.19)
     const key = new T.DirectionalLight(0xf1faff, 2.25)
@@ -427,6 +448,10 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     fill.position.set(4, 2, -4)
     scene.add(sky, key, fill)
     backdrop(scene, img, i)
+    if (i === 1) {
+      scene.userData.campus = campus(doors, lab, outside)
+      scene.add(scene.userData.campus.facade)
+    }
     let animate, earth
     if (i === 4) animate = network(scene, lite, [...sections[slot].querySelectorAll('.pin.node')])
     else if (i === 2) animate = sensor(scene)
@@ -440,11 +465,14 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     })
     if (!alive || Math.abs(position - slot) > 2) return dispose(scene)
     // Upload and compile adjacent scenes before the flight reaches them.
-    for (const material of materials.keys()) {
-      const tex = material.uniforms?.plate?.value
-      if (tex) renderer.initTexture(tex)
+    const rooms = scene.userData.campus
+    for (const layer of rooms ? [scene, rooms.hall, rooms.frame] : [scene]) {
+      layer.traverse((o) => {
+        const tex = o.material?.uniforms?.plate?.value
+        if (tex) renderer.initTexture(tex)
+      })
+      renderer.compileAsync(layer, camera).catch(() => {})
     }
-    renderer.compileAsync(scene, camera).catch(() => {})
     if (earth) scene.userData.control = globeControl(sections[slot].querySelector('.spots'), earth)
     cache.set(slot, { scene, earth, pin: sections[slot].querySelector('.city'), animate, materials })
     dirty = true
@@ -500,7 +528,8 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       animate(enter, exit, time, Math.abs(position - slot) < 0.13 ? pointer.ray(camera) : null)
     for (const [m, [opacity, transparent]] of materials) {
       if (m.uniforms?.fade) {
-        m.uniforms.fade.value = alpha
+        m.uniforms.fade.value = alpha * (pose.backdrop ?? 1)
+        m.uniforms.ripple.value = (position - slot) * 9
         m.uniforms.edge.value = edge
         m.uniforms.portal.value = portal
       } else {
@@ -508,6 +537,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
         m.opacity = opacity * alpha
       }
     }
+    scene.userData.campus?.orient(pose)
     renderer.render(scene, camera)
   }
   function props(scene, pose) {
@@ -561,17 +591,19 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       )
       props(sets.sky.scene, path.street)
     }
+    if (path.entry) {
+      const rooms = cache.get(i).scene.userData.campus
+      rooms.slide(path.entry)
+      props(rooms.hall, path.hall)
+      drawTo()
+      drawFrom()
+      props(rooms.frame, path.entry)
+      return path
+    }
     drawTo()
     if (path.street) props(sets.avenue, path.street)
-    if (path.hall) props(sets.hall, path.hall)
     if (path.office) props(sets.office, path.office)
     drawFrom()
-    if (path.entry) {
-      const [left, right] = sets.doors
-      left.position.x = -0.803 * path.entry.open
-      right.position.x = 0.803 * path.entry.open
-      props(sets.frame, path.entry)
-    }
     if (path.dust) {
       sets.cloud.mat.uniforms.phase.value = path.dust.phase
       sets.cloud.scene.rotation.y = t * 1.37
@@ -600,8 +632,20 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     tilt = pointer.tilt(Math.max(0, (now - last) * 0.001), fullWidth ? 0.4 : 0)
     last = now
     renderer.clear()
-    compose(i, t, now * 0.001)
-    thread.draw(position, now * 0.001, i === 5 && cache.has(6) ? astana : null, visibility)
+    const crossing = compose(i, t, now * 0.001)
+    let guide
+    if (crossing) {
+      // Project the door centre and chip with the same lens as the geometry.
+      const { entry, to } = crossing
+      const distance = Math.max(0.12, entry.z)
+      const k = ease(0.3, 0.56, t)
+      const lens = camera.projectionMatrix.elements
+      guide = {
+        x: 0.5 - lens[0] * 0.5 * lerp(entry.x / distance, (to.x - 3.04) / (to.z - 0.78), k),
+        y: 0.5 + lens[5] * 0.5 * lerp(entry.y / distance + 0.014, (to.y - 0.12) / (to.z - 0.78), k),
+      }
+    }
+    thread.draw(position, now * 0.001, i === 5 && cache.has(6) ? astana : null, visibility, guide)
   }
   canvas.addEventListener(
     'webglcontextlost',

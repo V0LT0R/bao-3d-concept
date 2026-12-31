@@ -5,6 +5,8 @@ export function ease(a, b, t) {
   const k = Math.min(1, Math.max(0, (t - a) / (b - a)))
   return k * k * (3 - 2 * k)
 }
+// Centre of the glass entrance in the 16 × 9 exterior.
+export const entrance = { x: 4.06, y: -0.56, width: 1.6 }
 export function flight(index, t, span, origin) {
   const home = (i) => ({ x: origin(i), y: 0, z: 11, alpha: 1, edge: 0 })
   const from = home(index),
@@ -25,29 +27,44 @@ export function flight(index, t, span, origin) {
     to.edge = 1 - ease(0.66, 1, t)
     path.street = { x: to.x - 3.45, y: to.y, z: to.z, alpha: ease(0.08, 0.35, t) * (1 - ease(0.57, 0.9, t)) }
   } else if (index === 1) {
-    // Door centre on the campus image. Convert from its metre scale to the
-    // smaller laboratory model only once, in the same perspective frustum.
-    const doorX = 4.05,
-      doorY = -0.76,
-      unit = 0.096
-    const depth = 3.18,
-      finish = 11 * unit - depth
-    const z = finish + (11 - finish) * (1 - s) ** 3
+    // The camera keeps its speed as it crosses the threshold at t = 0.57.
+    // The long approach decelerates into the last few metres of the walk.
+    const travel = t < 0.12 ? 0.06 + (t * t) / 0.24 : t > 0.82 ? 0.91 - (1 - t) ** 2 / 0.36 : t
+    const speed = 4.5,
+      threshold = 0.57
+    const finish = speed * (threshold - 0.91)
+    const z = (11 - speed * (threshold - 0.06)) * (1 - ease(0, 0.58, t)) ** 3 + speed * (threshold - travel)
     const exterior = Math.max(0, z / 11)
-    const inLab = ease(0.44, 1, t)
-    const x = (from.x - doorX) * exterior ** 1.45 + (to.x - 3.04) * unit * inLab
-    const y = -doorY * exterior ** 1.34
-    const open = ease(0.235, 0.46, t)
+    const unit = 0.04
+    const align = ease(0.67, 1, t)
+    const x = (from.x - entrance.x) * exterior ** 1.82 + (to.x - 3.04) * unit * align
+    const y = -entrance.y * exterior ** 1.48
+    const portal = ease(0.25, 0.337, t)
+    const interior = ease(0.8, 1, t)
     Object.assign(from, {
-      x: x + doorX,
-      y: y + doorY,
+      x: x + entrance.x,
+      y: y + entrance.y,
       z,
-      portal: ease(0.11, 0.25, t),
-      alpha: z > 0.03 ? 1 : 0,
+      portal,
+      slope: ease(2.8, 11, z),
+      alpha: z > 0.015 ? 1 : 0,
     })
-    Object.assign(to, { x: 3.04 + x / unit, y: y / unit, z: (z + depth) / unit, edge: 1 - ease(0.78, 1, t) })
-    path.hall = { x, y, z, alpha: ease(0.09, 0.22, t) * (1 - ease(0.69, 0.975, t)) }
-    path.entry = { x, y, z, alpha: ease(0.07, 0.225, t) * (1 - ease(0.405, 0.47, t)), open }
+    Object.assign(to, {
+      x: 3.04 + x / unit,
+      y: y / unit,
+      z: 11 + (z - finish) / unit,
+      backdrop: interior,
+    })
+    path.hall = { x, y, z, alpha: portal }
+    path.entry = {
+      x,
+      y,
+      z,
+      alpha: z > 0.015 ? portal : 0,
+      detail: ease(0.18, 0.355, t),
+      open: ease(0.305, 0.512, t),
+      transmission: ease(0.18, 0.52, t),
+    }
   } else if (index === 2) {
     // Shoulder-height lateral move through a second doorway.
     const cross = ease(0.025, 0.975, t)
