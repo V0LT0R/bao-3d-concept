@@ -146,51 +146,6 @@ function partition() {
   }
   return finish()
 }
-function office() {
-  const { panel, finish } = set()
-  const rand = random(721)
-  // The display room is one open bay of the building, with lit offices around it.
-  // Extend the glazed facade around the corner and over the roof, so the
-  // skyline is visible in perspective as the camera rises above this block.
-  panel(0, -33.1, -22.8, 81, 131.2, 44, 0x142638)
-  panel(0, 32.9, -22.1, 82, 0.85, 45, steel)
-  panel(0, 33.4, -21.2, 79, 0.47, 42, graphite)
-  for (let j = 0; j < 9; j++) {
-    panel(-29 + j * 7, 34.5, -21, 5, 2.3, 8, steel)
-    panel(-29 + j * 7, 35.73, -21, 4.8, 0.3, 7.7, graphite)
-  }
-  for (let row = -10; row <= 3; row++) {
-    const y = row * 9.2
-    panel(-40.73, y + 4.46, -21.9, 1, 1.24, 45, steel)
-    panel(-40.73, y + 3.76, -21.9, 1, 0.17, 45, 0x4a7389, true)
-    for (let k = 0; k < 16; k++) {
-      const z = -1.2 - k * 2.78
-      panel(-40.65, y, z, 0.44, 7.53, 2.57, rand() < 0.155 ? 0xc29563 : 0x1c3b50, true)
-    }
-    for (let col = -2; col <= 2; col++) {
-      const x = col * 16.2
-      if (row || col) {
-        panel(x, y, -0.18, 16.2, 9.23, 0.3, 0x112639)
-        for (let j = 0; j < 6; j++) {
-          const a = x - 6.75 + 2.7 * j
-          const color = rand() < 0.29 ? (rand() < 0.45 ? 0x987250 : 0x638795) : 0x152e42
-          panel(a, y, 0.04, 2.58, 7.6, 0.1, color, true)
-          panel(a, y - 1.43, 0.12, 2.57, 0.082, 0.09, 0x14293a, true)
-          panel(a, y - 2.75, 0.1, 2.57, 1.49, 0.16, 0x142b40, true)
-          if (rand() < 0.32) panel(a, y + 1.08, 0.16, 2.54, 4.1, 0.08, 0x2b4455, true)
-          panel(a, y + 3.4, 0.1, 2.46, 0.12, 0.1, color === 0x152e42 ? steel : strip, true)
-          panel(a + 1.29, y, 0.11, 0.083, 7.85, 0.25, graphite)
-        }
-      }
-      panel(x, y + 4.47, 0.18, 16.23, 1.23, 1.3, graphite)
-      panel(x, y + 4.74, 0.84, 16.24, 0.055, 0.13, 0xa0cedf, true)
-      panel(x, y + 4, 0.86, 16.21, 0.16, 0.18, steel)
-      panel(x + 8.02, y, 0.55, 0.65, 9.23, 1, steel)
-    }
-  }
-  panel(0, -4.39, 0.23, 16.3, 1, 1, graphite)
-  return finish()
-}
 function cloud() {
   const rand = random(78),
     coords = [],
@@ -231,7 +186,6 @@ export function createSets() {
     sky: skyline(),
     avenue: avenue(),
     jamb: partition(),
-    office: office(),
     cloud: cloud(),
   }
 }

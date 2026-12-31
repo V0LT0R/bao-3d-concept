@@ -664,6 +664,7 @@ form.search svg.i.search {
 .cinema .copy {
   left: 6.25vw;
   top: 49%;
+  opacity: 0;
   transform: translateY(-50%);
 }
 .cinema .active .copy,

@@ -3,6 +3,7 @@ import { sensor, globe, network, random } from './models.js'
 import { createSets } from './sets.js'
 import { flight, ease, entrance } from './flight.js'
 import { campus } from './campus.js'
+import { residence } from './residence.js'
 import { watchPointer } from './hover.js'
 import { globeControl } from './globe-control.js'
 
@@ -384,11 +385,11 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, antialias: true })
   renderer.autoClear = false
   renderer.setClearColor(0x020e19)
-  const camera = new T.PerspectiveCamera(44, 1, 0.015, 1200)
+  const camera = new T.PerspectiveCamera(44, 1, 0.015, 3200)
   const pointer = watchPointer(canvas)
   const order = sections.map((section) => Number(section.dataset.index))
   const sets = createSets()
-  const stages = [sets.sky.scene, sets.avenue, sets.jamb, sets.office, sets.cloud.scene]
+  const stages = [sets.sky.scene, sets.avenue, sets.jamb, sets.cloud.scene]
   const thread = filament(overlay, order),
     cache = new Map(),
     pending = new Map()
@@ -423,6 +424,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   }
   function dispose(scene) {
     scene.userData.control?.dispose()
+    for (const layer of Object.values(scene.userData.residence ?? {})) dispose(layer)
     if (scene.userData.campus) {
       dispose(scene.userData.campus.frame)
       dispose(scene.userData.campus.hall)
@@ -439,7 +441,8 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     const images = [i === 6 ? '/static/art/land.png' : sections[slot].querySelector('img').src]
     if (i === 1)
       images.push('/static/art/entrance.webp', '/static/art/laboratory.webp', '/static/art/atrium.webp')
-    const [img, doors, lab, outside] = await Promise.all(images.map(loadImage))
+    if (i === 5) images.push('/static/art/study.webp', '/static/art/facade.webp', '/static/art/quay.webp')
+    const [img, ...textures] = await Promise.all(images.map(loadImage))
     const scene = new T.Scene()
     const sky = new T.HemisphereLight(0xc2e6ff, 0x223850, 1.19)
     const key = new T.DirectionalLight(0xf1faff, 2.25)
@@ -449,9 +452,10 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     scene.add(sky, key, fill)
     backdrop(scene, img, i)
     if (i === 1) {
-      scene.userData.campus = campus(doors, lab, outside)
+      scene.userData.campus = campus(...textures)
       scene.add(scene.userData.campus.facade)
     }
+    if (i === 5) scene.userData.residence = residence(...textures)
     let animate, earth
     if (i === 4) animate = network(scene, lite, [...sections[slot].querySelectorAll('.pin.node')])
     else if (i === 2) animate = sensor(scene)
@@ -466,7 +470,10 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     if (!alive || Math.abs(position - slot) > 2) return dispose(scene)
     // Upload and compile adjacent scenes before the flight reaches them.
     const rooms = scene.userData.campus
-    for (const layer of rooms ? [scene, rooms.hall, rooms.frame] : [scene]) {
+    const layers = rooms
+      ? [scene, rooms.hall, rooms.frame]
+      : [scene, ...Object.values(scene.userData.residence ?? {})]
+    for (const layer of layers) {
       layer.traverse((o) => {
         const tex = o.material?.uniforms?.plate?.value
         if (tex) renderer.initTexture(tex)
@@ -500,19 +507,18 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       }
     for (const i of [n, n + 1, n - 1]) load(i)?.catch(() => {})
   }
-  function aim({ x, y, z, yaw = 0, pitch = 0 }, keepDepth = false) {
+  function aim({ x, y, z, yaw = 0, pitch = 0 }) {
     camera.rotation.set(pitch, yaw, 0, 'YXZ')
     camera.position.set(x, y, z).applyQuaternion(camera.quaternion)
     camera.updateMatrixWorld()
-    if (!keepDepth) renderer.clearDepth()
+    renderer.clearDepth()
   }
   function renderScene(slot, pose, time) {
     const world = cache.get(slot)
     const { alpha, edge = 0, portal = 0 } = pose
     if (!world || alpha <= 0) return
     const { animate, scene, earth, pin, materials } = world
-    // Inside the tower the certificates sit behind the mullions and in front of the back wall.
-    aim(pose, pose.inOffice)
+    aim(pose)
     const enter = ease(0, 0.88, slot - position),
       exit = ease(0, 0.88, position - slot)
     if (earth) {
@@ -600,9 +606,19 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       props(rooms.frame, path.entry)
       return path
     }
+    if (path.office) {
+      const { study, wall, reflection, quay } = cache.get(i).scene.userData.residence
+      const pose = path.office
+      if (path.quay.alpha > 0 || pose.alpha < 1) drawTo()
+      props(quay, path.quay)
+      props(study, { ...pose, alpha: 1 - ease(0.34, 0.452, t) })
+      drawFrom()
+      props(wall, pose)
+      props(reflection, { ...pose, alpha: ease(0.212, 0.395, t) * pose.alpha * 0.74 })
+      return path
+    }
     drawTo()
     if (path.street) props(sets.avenue, path.street)
-    if (path.office) props(sets.office, path.office)
     drawFrom()
     if (path.dust) {
       sets.cloud.mat.uniforms.phase.value = path.dust.phase
@@ -634,7 +650,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     renderer.clear()
     const crossing = compose(i, t, now * 0.001)
     let guide
-    if (crossing) {
+    if (crossing?.entry) {
       // Project the door centre and chip with the same lens as the geometry.
       const { entry, to } = crossing
       const distance = Math.max(0.12, entry.z)
@@ -643,6 +659,23 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       guide = {
         x: 0.5 - lens[0] * 0.5 * lerp(entry.x / distance, (to.x - 3.04) / (to.z - 0.78), k),
         y: 0.5 + lens[5] * 0.5 * lerp(entry.y / distance + 0.014, (to.y - 0.12) / (to.z - 0.78), k),
+      }
+    }
+    if (crossing?.office) {
+      const { office, to } = crossing
+      const lens = camera.projectionMatrix.elements
+      const depth = Math.hypot(Math.max(0, office.z), 11)
+      // The spark leaves the sill and then follows the promenade to the bend.
+      const exit = ease(0.083, 0.278, t),
+        street = ease(0.485, 0.841, t)
+      const wx =
+        ((1 - exit) * ((0.676 - 0.5) * 16 - crossing.from.x)) / crossing.from.z - (exit * office.x) / depth
+      const wy =
+        ((1 - exit) * ((0.5 - 0.813) * 9 - crossing.from.y)) / crossing.from.z -
+        (exit * (office.y + 5.55)) / depth
+      guide = {
+        x: 0.5 + 0.5 * lens[0] * lerp(wx, ((0.731 - 0.5) * 16 - to.x) / to.z, street),
+        y: 0.5 - 0.5 * lens[5] * lerp(wy, ((0.5 - 0.334) * 9 - to.y) / to.z, street),
       }
     }
     thread.draw(position, now * 0.001, i === 5 && cache.has(6) ? astana : null, visibility, guide)

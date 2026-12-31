@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { flight, entrance } from '../public/flight.js'
+import { flight, entrance, waterfront } from '../public/flight.js'
 
 const origin = (slot) => 0.18 * slot
 const pose = (leg, t) => flight(leg, t, 16, origin)
@@ -75,4 +75,35 @@ test('The lens stays on the glass opening and crosses it only after the doors pa
   }
   assert.equal(frames[0].from.slope, 1)
   assert.equal(frames.at(-1).to.backdrop, 1)
+})
+
+test('The flight clears the sill before turning and keeps the same window on the map', () => {
+  for (const span of [5, 11, 16]) {
+    const anchor = (slot) => (16 - span) * (slot === 3 ? 0.44 : 0.4)
+    let previous = flight(3, 0, span, anchor).office
+    assert.ok(previous.z < 0)
+    for (let i = 1; i <= 500; i++) {
+      const { office, quay, to } = flight(3, i / 500, span, anchor)
+      assert.ok(office.z > previous.z)
+      if (office.z < 12) {
+        assert.equal(office.yaw, 0)
+        assert.ok(office.pitch === 0)
+        if (Math.abs(office.z) < 2) {
+          assert.ok(Math.abs(office.x) < 5 && Math.abs(office.y) < 6)
+        }
+      }
+      if (quay.alpha > 0) {
+        // In camera space the same window has the same angular coordinates.
+        assert.ok(Math.abs((waterfront.x - to.x) / to.z + quay.x / quay.z) < 1e-8)
+        assert.ok(Math.abs((waterfront.y - to.y) / to.z + quay.y / quay.z) < 1e-8)
+        if (office.alpha > 0) {
+          assert.ok(office.alpha === 1 || quay.alpha === 1)
+          assert.equal(office.z, quay.z)
+        }
+      }
+      previous = office
+    }
+    assert.ok(Math.abs(previous.z - waterfront.distance) < 1e-8)
+    assert.equal(previous.alpha, 0)
+  }
 })

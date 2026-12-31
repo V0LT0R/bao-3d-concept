@@ -304,8 +304,8 @@ async function initJourney() {
     const start = cinema ? progress * sectionY(1) : scrollY,
       dest = sectionY(i),
       delta = dest - start
-    const doorway = Math.min(current, i) === 1 && Math.max(current, i) === 2
-    const pace = cinema ? (doorway ? 1760 : 1340) : 650
+    const leg = Math.abs(current - i) === 1 ? Math.min(current, i) : -1
+    const pace = cinema ? ({ 1: 1760, 3: 1940 }[leg] ?? 1340) : 650
     const duration =
       reduced.matches || instant ? 0 : Math.min(2650, pace * Math.sqrt(Math.abs(delta) / sectionY(1)))
     pending = false
@@ -314,7 +314,7 @@ async function initJourney() {
     const move = { i, from: current }
     flight = move
     root.classList.add('flying')
-    skip.hidden = duration < 1800
+    skip.hidden = duration < 1800 || leg === 3
     function frame(now) {
       if (flight !== move) return
       elapsed += Math.min(56, Math.max(0, now - last))

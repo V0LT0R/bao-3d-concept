@@ -7,6 +7,19 @@ export function ease(a, b, t) {
 }
 // Centre of the glass entrance in the 16 × 9 exterior.
 export const entrance = { x: 4.06, y: -0.56, width: 1.6 }
+// The middle house on the Samal embankment. Its window is the origin of
+// the room and the facade. At map scale it lands on this point of the artwork.
+const pixelsPerUnit = 2.96
+export const waterfront = {
+  x: 16 * (1354 / 1670 - 0.5),
+  y: 9 * (0.5 - 324 / 941),
+  yaw: 0.86,
+  pitch: -0.193,
+  wall: 16,
+  pixelsPerUnit,
+  // One pixel of the neighbourhood view spans 0.16 pixels on the full map.
+  distance: (1670 * 11) / 16 / (0.16 * pixelsPerUnit),
+}
 export function flight(index, t, span, origin) {
   const home = (i) => ({ x: origin(i), y: 0, z: 11, alpha: 1, edge: 0 })
   const from = home(index),
@@ -81,23 +94,34 @@ export function flight(index, t, span, origin) {
       alpha: ease(0.03, 0.32, t) * (1 - ease(0.68, 0.97, t)),
     }
   } else if (index === 3) {
-    // Back through the office window, then away from the building to the river.
-    const away = ease(0.21, 1, t)
-    const building = ease(0, 0.935, t)
-    const ax = 5.1,
-      ay = 1.98
-    to.z = mix(3.05, 11, away)
-    to.x = mix(ax, to.x, away)
-    to.y = mix(ay, 0, away)
-    from.z = 11 * Math.exp(4.7 * building)
-    from.x = mix(from.x, 0, ease(0, 0.38, t)) + ((to.x - ax) * from.z) / to.z
-    from.y = ((to.y - ay) * from.z) / to.z
-    from.edge = 0
-    from.inOffice = true
-    from.pitch = -0.255 * ease(0.16, 0.67, t)
-    from.yaw = -0.5 * ease(0.115, 0.69, t)
-    from.alpha = 1 - ease(0.58, 0.83, t)
-    path.office = { ...from, alpha: ease(0.015, 0.156, t) * (1 - ease(0.555, 0.783, t)) }
+    // Use logarithmic distance to keep each doubling of the field of view
+    // readable. Ramp the velocity down at the map, never at the window.
+    const { wall, distance, yaw, pitch } = waterfront
+    const travel = (t < 0.1 ? 5 * t * t : t > 0.8 ? 0.85 - 2.5 * (1 - t) ** 2 : t - 0.05) / 0.85
+    const z = 11 - wall + 10 * Math.expm1(Math.log1p((distance + wall - 11) / 10) * travel)
+    const turn = ease(0.255, 0.528, t)
+    const swing = yaw * turn
+    const lift = pitch * ease(0.26, 0.59, t)
+    const pull = ease(0.415, 0.977, t)
+    const mapScale = Math.max(z, 12) / distance
+    to.z = 11 * mapScale
+    to.x = mix(waterfront.x, to.x, mapScale * pull)
+    to.y = waterfront.y * (1 - mapScale * pull)
+    // One projected window centre across room, street and map coordinates.
+    const x = from.x * (1 - ease(0, 0.21, t)) + ((to.x - waterfront.x) * distance) / 11
+    const y = ((to.y - waterfront.y) * distance) / 11
+    const camera = { x, y, z, yaw: swing, pitch: lift }
+    path.office = { ...camera, alpha: 1 - ease(0.42, 0.575, t) }
+    path.quay = { ...camera, alpha: ease(0.32, 0.39, t) * (1 - ease(0.6, 0.805, t)) }
+    // Move the origin back to the certificates, keeping the lens in place.
+    Object.assign(from, {
+      ...camera,
+      x: x - wall * Math.sin(swing),
+      y: y + wall * Math.sin(lift) * Math.cos(swing),
+      z: z + wall * Math.cos(lift) * Math.cos(swing),
+      alpha: 1 - ease(0.327, 0.462, t),
+      edge: ease(0, 0.153, t),
+    })
   } else {
     // Keep pulling back. The city lights become nodes, then wrap around the globe.
     const final = index === 5
