@@ -1,0 +1,155 @@
+import * as T from '../vendor/three.module.js'
+import { random } from './models.js'
+
+// Group the metalwork and illuminated strips into a few draw calls per set.
+function set() {
+  const scene = new T.Scene()
+  const key = new T.DirectionalLight(0xd4eaff, 2.25)
+  key.position.set(-6, 9, 5)
+  const rim = new T.DirectionalLight(0x69d9ff, 1.6)
+  rim.position.set(4, 3, -5)
+  scene.add(key, rim, new T.HemisphereLight(0xb8dfff, 0x264564, 1.6))
+  const items = [[], []]
+  const panel = (x, y, z, w, h, d, color, lit = false) => items[+lit].push({ x, y, z, w, h, d, color })
+  function finish() {
+    items.forEach((parts, n) => {
+      if (!parts.length) return
+      const material = n
+        ? new T.MeshBasicMaterial()
+        : new T.MeshPhongMaterial({ specular: 0x7793a9, shininess: 36 })
+      const mesh = new T.InstancedMesh(new T.BoxGeometry(), material, parts.length)
+      const matrix = new T.Matrix4()
+      parts.forEach(({ x, y, z, w, h, d, color }, i) => {
+        mesh.setMatrixAt(i, matrix.makeScale(w, h, d).setPosition(x, y, z))
+        mesh.setColorAt(i, new T.Color(color))
+      })
+      scene.add(mesh)
+    })
+    return scene
+  }
+  return { scene, panel, finish }
+}
+
+const graphite = 0x13293c,
+  steel = 0x52738b,
+  silver = 0x94b2c8,
+  strip = 0xc1edff,
+  amber = 0xffbd79
+
+function skyline() {
+  const scene = new T.Scene()
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { origin: { value: new T.Vector2() }, alpha: { value: 1 } },
+    vertexShader: `varying vec2 v;
+      void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader: `varying vec2 v;
+      uniform vec2 origin;
+      uniform float alpha;
+      float hash(vec2 q){return fract(sin(dot(q,vec2(93.73,54.19)))*7358.54);}
+      void main(){
+        vec2 p=v-origin;
+        float glow=exp(-length(p*vec2(2.1,4.8)));
+        vec3 col=mix(vec3(.01,.045,.081),vec3(.23,.48,.69),glow);
+        float star=hash(floor(p*400.));
+        if(star>.996)col+=.39*smoothstep(.1,.5,p.y)*(1.-smoothstep(.02,.44,length(fract(p*400.)-.5)));
+        // Distant low-rise blocks behind the close geometry.
+        for(int i=0;i<2;i++){
+          float x=(p.x+float(i)*.5)*(48.-float(i)*16.);
+          float y=p.y+float(i)*.067;
+          float h=hash(vec2(floor(x),float(i)))*.088;
+          if(y<h-.045){
+            col=mix(vec3(.032,.11,.17),col,.32);
+            vec2 grid=vec2(x*4.,y*135.);
+            if(hash(floor(grid))>.75&&fract(grid.x)<.36&&fract(grid.y)<.27)col+=vec3(.35,.37,.33);
+          }
+        }
+        gl_FragColor=vec4(col,alpha);
+      }`,
+  })
+  const sky = new T.Mesh(new T.PlaneGeometry(2, 2), mat)
+  sky.frustumCulled = false
+  scene.add(sky)
+  return { scene, mat }
+}
+
+function avenue() {
+  const { scene, panel, finish } = set()
+  const rand = random(638)
+  scene.fog = new T.FogExp2(0x071d2e, 0.026)
+  const blocks = []
+  // The central axis is kept clear all the way to the university.
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 12; j++) {
+      for (let n = 0; n < 6; n++) {
+        const x = side * (6.2 + n * 2.55 + rand() * 1.1)
+        const z = -4 + j * 2.8 + rand() * 0.95
+        const w = 1.05 + rand() * 1.32,
+          h = 1.4 + rand() ** 2 * (n ? 9 : 3.9)
+        blocks.push([x, -3.65 + h / 2, z, w, h, 1.1 + rand()])
+        panel(x, h - 3.6, z, w + 0.04, 0.12, 1.88, steel)
+        if (rand() > 0.6) panel(x, h - 3.51, z, w * 0.9, 0.045, 1.77, rand() > 0.3 ? strip : amber, true)
+      }
+    }
+    for (let j = 0; j < 40; j++) {
+      const z = j * 0.8
+      panel(side * 2.85, -3.15, z, 0.035, 0.46, 0.035, steel)
+      panel(side * 2.85, -2.88, z, 0.07, 0.14, 0.07, amber, true)
+      panel(side * 0.8, -3.35, z, 0.034, 0.007, 0.45, 0x9eceee, true)
+      panel(side * 2.46, -3.35, z, 0.012, 0.012, 0.793, 0x7cd5ff, true)
+    }
+  }
+  panel(0, -3.5, 15, 58, 0.22, 34, graphite)
+  panel(0, -3.39, 15, 5, 0.06, 34, 0x081b28)
+  const material = new T.ShaderMaterial({
+    uniforms: { alpha: { value: 1 } },
+    transparent: true,
+    vertexShader: `varying vec3 p; varying vec3 n; varying float seed;
+    void main(){
+      vec4 v=instanceMatrix*vec4(position,1.);
+      p=v.xyz;
+      seed=instanceMatrix[3].x*12.;
+      n=normal;
+      gl_Position=projectionMatrix*modelViewMatrix*v;
+    }`,
+    fragmentShader: `varying vec3 p; varying vec3 n; varying float seed;uniform float alpha;
+    void main(){
+      vec2 cell=vec2(p.x+p.z,p.y)*vec2(6.,4.25);
+      vec2 uv=fract(cell);
+      float id=fract(sin(dot(floor(cell),vec2(18.21,41.1))+seed)*9896.72);
+      vec2 win=smoothstep(vec2(.05,.17),vec2(.18,.29),uv)*(1.-smoothstep(vec2(.8,.73),vec2(.92,.85),uv));
+      vec3 base=vec3(.025,.081,.133)+.035*n.z;
+      vec3 lamp=id>.82?vec3(.99,.72,.48):vec3(.41,.79,1.)*pow(id,3.);
+      gl_FragColor=vec4(base+lamp*win.x*win.y,alpha);
+    }`,
+  })
+  const towers = new T.InstancedMesh(new T.BoxGeometry(), material, blocks.length)
+  blocks.forEach(([x, y, z, w, h, d], i) =>
+    towers.setMatrixAt(i, new T.Matrix4().makeScale(w, h, d).setPosition(x, y, z)),
+  )
+  scene.add(towers)
+  return finish()
+}
+
+function partition() {
+  const { panel, finish } = set()
+  // A close jamb and ceiling rails separate the laboratory from the display room.
+  panel(0, 0, 0, 1.23, 13, 0.67, 0x102334)
+  for (const s of [-1, 1]) {
+    panel(s * 0.65, 0, 0.1, 0.11, 13, 0.64, steel)
+    panel(s * 0.49, 0, 0.33, 0.022, 13, 0.015, s > 0 ? amber : strip, true)
+    for (let i = 0; i < 4; i++) panel(s * (0.05 + i * 0.102), 0, 0.344, 0.042, 13, 0.043, 0x365069)
+    panel(0, s * 3.9, -0.39, 40, 0.44, 0.72, graphite)
+    panel(0, s * 3.68, -0.08, 40, 0.034, 0.03, steel)
+    panel(s * 9, 3.69, -0.05, 16, 0.021, 0.028, s > 0 ? amber : strip, true)
+  }
+  return finish()
+}
+export function createSets() {
+  return {
+    sky: skyline(),
+    avenue: avenue(),
+    jamb: partition(),
+  }
+}
