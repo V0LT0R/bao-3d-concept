@@ -50,10 +50,11 @@ function openPin(pin) {
   if (pin.dataset.link) text.href = pin.dataset.link
   tip.replaceChildren(tag, text)
   if (pin.dataset.link) {
-    const catalog = pin.dataset.link.slice(0, pin.dataset.link.lastIndexOf('/'))
+    const path = pin.dataset.link.replace(/\/$/, '')
+    const catalog = path.slice(0, path.lastIndexOf('/'))
     if (pin.dataset.thumb) {
       const img = new Image()
-      img.src = '/media/' + pin.dataset.thumb
+      img.src = new URL('../media/' + pin.dataset.thumb, import.meta.url)
       img.alt = ''
       tip.prepend(img)
     }
@@ -61,7 +62,7 @@ function openPin(pin) {
     if (+pin.dataset.total > 5) extra.push({ slug: '', title: labels.all })
     for (const r of extra) {
       const link = document.createElement('a')
-      link.href = catalog + (r.slug ? '/' + r.slug : '')
+      link.href = catalog + (r.slug ? '/' + r.slug : '') + (pin.dataset.link.endsWith('/') ? '/' : '')
       link.textContent = r.title
       tip.append(link)
     }
@@ -125,7 +126,7 @@ try {
   })
 } catch {}
 async function refresh() {
-  if (document.hidden) return
+  if (!document.body.dataset.version || document.hidden) return
   try {
     const res = await fetch('/api/version', { cache: 'no-store' })
     if (!res.ok) throw Error()
@@ -135,7 +136,7 @@ async function refresh() {
     $('#offline').hidden = false
   }
 }
-setInterval(refresh, 6000)
+if (document.body.dataset.version) setInterval(refresh, 6000)
 addEventListener('pageshow', (ev) => {
   if (ev.persisted) {
     refresh()
@@ -143,7 +144,7 @@ addEventListener('pageshow', (ev) => {
   }
 })
 document.addEventListener('visibilitychange', refresh)
-addEventListener('offline', () => ($('#offline').hidden = false))
+if (document.body.dataset.version) addEventListener('offline', () => ($('#offline').hidden = false))
 addEventListener('online', refresh)
 
 if ($('#journey')) initJourney()
