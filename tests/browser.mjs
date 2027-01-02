@@ -104,10 +104,71 @@ try {
   await p.click('nav [data-step="5"]')
   await p.click('.skip')
   await p.waitForSelector('#publications.active')
-  await p.click('#play')
-  await p.waitForSelector('#play[aria-label="Пауза"]')
-  await p.mouse.wheel(0, 5)
-  await p.waitForSelector('#play[aria-label="Запустить тур"]')
+  assert.deepEqual(await p.locator('.arrows button').evaluateAll((nodes) => nodes.map((b) => b.id)), [
+    'prev',
+    'next',
+  ])
+  await p.click('#prev')
+  await p.waitForSelector('html:not(.flying) #projects.active')
+  await p.click('#next')
+  await p.waitForSelector('html:not(.flying) #publications.active')
+  await p.click('#next')
+  await p.waitForSelector('html:not(.flying) #contacts.active .city')
+  await p.click('#prev')
+  await p.waitForSelector('html:not(.flying) #publications.active')
+  const alignment = await p.evaluate(async () => {
+    const T = await import('/vendor/three.module.js')
+    const { network, globe } = await import('/static/models.js')
+    const { flight } = await import('/static/flight.js')
+    const { constellation } = await import('/static/constellation.js')
+    const city = new Image()
+    city.src = document.querySelector('#projects img').src
+    const mask = new Image()
+    mask.src = '/static/art/land.png'
+    await Promise.all([city.decode(), mask.decode()])
+    const scene = new T.Scene()
+    const graph = network(scene, false, [...document.querySelectorAll('button.node')])
+    const earth = globe(scene, mask, false)
+    const lights = constellation(graph, false)
+    lights.connect(city, earth)
+    const dots = lights.scene.children.find((o) => o.isPoints).geometry.attributes.position
+    const edges = lights.scene.children.find((o) => o.isLineSegments).geometry.attributes.position
+    graph.animate(0.2, 0, 1, null)
+    earth.animate(0.2, { x: 0.5, y: 0.1 })
+    scene.updateMatrixWorld()
+    const sample = (leg, t) => {
+      const route = flight(leg, t, 12, () => 1.7)
+      lights.move(route, earth, 720)
+      return route
+    }
+    const point = new T.Vector3()
+    const { to } = sample(4, 0.845)
+    let gap = 0
+    const vertices = graph.particles.geometry.attributes.position
+    for (let i = 0; i < vertices.count; i++) {
+      const actual = point.fromBufferAttribute(dots, i).add(to)
+      const expected = new T.Vector3()
+        .fromBufferAttribute(vertices, i)
+        .applyMatrix4(graph.particles.matrixWorld)
+      gap = Math.max(gap, actual.distanceTo(expected))
+    }
+    const landing = sample(5, 0.835)
+    const land = earth.land.geometry.attributes.position
+    const targets = new Set()
+    const key = (v) =>
+      v
+        .toArray()
+        .map((n) => Math.round(n * 1000))
+        .join(',')
+    for (let i = 0; i < land.count; i++) targets.add(key(point.fromBufferAttribute(land, i)))
+    const inverse = earth.root.matrixWorld.clone().invert()
+    let matches = 0
+    for (let i = 0; i < dots.count; i++)
+      if (targets.has(key(point.fromBufferAttribute(dots, i).add(landing.to).applyMatrix4(inverse))))
+        matches++
+    return { gap, shared: edges === dots, ratio: matches / dots.count }
+  })
+  assert.ok(alignment.shared && alignment.gap < 1e-5 && alignment.ratio > 0.99, JSON.stringify(alignment))
   await p.click('button.node')
   await p.waitForSelector('.tip a')
   await p.click('.tip a')
@@ -130,7 +191,7 @@ try {
   await p.click('.languages [lang=uk]')
   await p.waitForURL('**/uk/publications*')
   assert.equal(await p.getAttribute('html', 'data-theme'), 'light')
-  console.log('WebGL, forward, reverse, menu skip, pause, graph, catalogue state, theme and language passed')
+  console.log('WebGL, forward, reverse, menu skip, arrows, graph, catalogue state, theme and language passed')
   await p.goto('/ru/projects/sample')
   await p.waitForSelector('.study.ready[data-model=city] canvas')
   assert.equal(await p.locator('a[href*="bao-cv.com"]').count(), 0)
@@ -243,6 +304,7 @@ try {
   console.log('Fixed project view and links, globe dragging, horizon and reset passed')
   const mobile = await page({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
   await mobile.goto('/ru/')
+  assert.equal(await mobile.locator('.arrows button:visible').count(), 2)
   await mobile.click('.burger')
   await mobile.click('nav [data-step="2"]')
   await mobile.waitForSelector('#research.active')
@@ -262,6 +324,7 @@ try {
       })
     await fallback.goto('/en/#research')
     await fallback.waitForTimeout(700)
+    assert.equal(await fallback.locator('#play').count(), 0)
     assert.equal(await fallback.locator('section:not([inert]) .primary').count(), 7)
     assert.equal(await fallback.locator('.cinema').count(), 0)
     await fallback.click('#research .primary')

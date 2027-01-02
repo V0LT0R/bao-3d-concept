@@ -107,3 +107,22 @@ test('The flight clears the sill before turning and keeps the same window on the
     assert.equal(previous.alpha, 0)
   }
 })
+
+test('The city recedes continuously and its lights remain visible between the illustrations', () => {
+  for (const leg of [4, 5]) {
+    let prior = pose(leg, 0)
+    assert.equal(prior.lights.alpha, 0)
+    for (let i = 1; i <= 200; i++) {
+      const frame = pose(leg, i / 200)
+      const { from, to, lights } = frame
+      assert.ok(from.z >= prior.from.z && to.z >= prior.to.z)
+      assert.ok(from.alpha <= prior.from.alpha && to.alpha >= prior.to.alpha)
+      assert.ok(Math.max(from.alpha, to.alpha, lights.alpha) > 0.49)
+      assert.ok(lights.links >= 0 && lights.links <= 1)
+      if (lights.links > 0) assert.ok(lights.alpha > 0)
+      assert.equal(lights.orbit, leg === 5)
+      prior = frame
+    }
+    assert.equal(prior.lights.alpha, 0)
+  }
+})

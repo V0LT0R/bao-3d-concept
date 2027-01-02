@@ -123,26 +123,29 @@ export function flight(index, t, span, origin) {
       edge: ease(0, 0.153, t),
     })
   } else {
-    // Keep pulling back. The city lights become nodes, then wrap around the globe.
-    const final = index === 5
-    const ax = final ? 3.58 : 3.1,
-      ay = final ? 0.29 : 0.25
-    const drift = ease(0, 0.87, t)
-    from.z = 11 * Math.exp((final ? 1.28 : 1.66) * drift)
-    from.x = mix(from.x, ax - (span * 0.1 * from.z) / 11, drift)
-    from.y = mix(0, ay, drift)
-    from.edge = ease(0, 0.36, t)
-    from.alpha = 1 - ease(0.13, 0.72, t)
-    const zoom = 1 - s
-    to.z = 11 - (final ? 4.2 : 3.3) * zoom
-    to.x = mix(to.x, final ? 2.32 : 2.56, zoom)
-    to.y = mix(0, final ? -0.49 : 0.2, zoom)
-    path.dust = {
-      x: to.x - (final ? 2.92 : 3.58),
-      y: to.y - (final ? -0.92 : 0.29),
-      z: to.z - (final ? 0.55 : 0),
-      alpha: ease(0.06, 0.39, t) * (1 - ease(0.53, 0.965, t)),
-      phase: final ? s : 0,
+    // The map, the moving graph and Earth share a lens. Leave room for
+    // airborne lights between the two illustrations, even on a narrow stage.
+    const orbit = index === 5
+    const drift = ease(0, 0.86, t)
+    from.z = 11 * Math.exp((orbit ? 0.42 : 0.93) * drift)
+    from.x = mix(from.x, 3.3 - (span * 0.092 * from.z) / 11, drift)
+    from.y = drift * (orbit ? 0.46 : 0.38)
+    from.edge = ease(0, 0.27, t)
+    from.alpha = orbit ? 1 - ease(0.085, 0.415, t) : 1 - ease(0.24, 0.62, t)
+    const settle = ease(0.22, 1, t)
+    to.z = mix(orbit ? 8.95 : 10.62, 11, settle)
+    to.x = mix(3.12 - span * 0.085, to.x, settle)
+    to.y = mix(orbit ? -0.73 : 0.14, 0, settle)
+    to.alpha = orbit ? ease(0.4, 0.835, t) : ease(0.59, 0.91, t)
+    path.lights = {
+      orbit,
+      phase: t,
+      alpha: orbit
+        ? ease(0.035, 0.22, t) * (1 - ease(0.68, 0.945, t))
+        : ease(0.034, 0.196, t) * (1 - ease(0.69, 0.94, t)),
+      links: orbit
+        ? ease(0.08, 0.28, t) * (1 - ease(0.47, 0.79, t))
+        : ease(0.28, 0.61, t) * (1 - ease(0.7, 0.928, t)),
     }
   }
   return path

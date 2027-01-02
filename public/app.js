@@ -156,15 +156,12 @@ if (study && !reduced.matches) {
 async function initJourney() {
   const sections = $$('.scene'),
     scroll = $('.scroll'),
-    play = $('#play'),
     skip = $('.skip')
   const track = $('.track')
   const clamp = (x) => Math.max(0, Math.min(1, x))
   let progress = 0,
     current = -1,
     flight,
-    auto = false,
-    timer,
     target = 0,
     pending = false,
     renderer,
@@ -275,15 +272,6 @@ async function initJourney() {
     pending = false
     update(motion.reset(target))
   }
-  function autoplay(on) {
-    auto = on
-    clearTimeout(timer)
-    play.ariaLabel = play.title = on ? labels.pause : labels.start
-    play.innerHTML = on
-      ? '<svg class="i pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>'
-      : '<svg class="i play" viewBox="0 0 24 24"><path d="M6 3v18l15-9Z"/></svg>'
-    if (on) timer = setTimeout(() => go(current === 6 ? 0 : current + 1, true), current === 6 ? 0 : 4800)
-  }
   function cancelFlight() {
     if (flight?.frame) cancelAnimationFrame(flight.frame)
     flight = null
@@ -291,21 +279,19 @@ async function initJourney() {
     skip.hidden = true
   }
   function stop() {
-    if (auto) autoplay(false)
     if (flight) {
       cancelFlight()
       sync()
     }
   }
-  function go(index, tour = false, instant = false) {
-    if (!tour) autoplay(false)
+  function go(index, instant = false) {
     cancelFlight()
     const i = (index + 7) % 7
     const start = cinema ? progress * sectionY(1) : scrollY,
       dest = sectionY(i),
       delta = dest - start
     const leg = Math.abs(current - i) === 1 ? Math.min(current, i) : -1
-    const pace = cinema ? ({ 1: 1760, 3: 1940 }[leg] ?? 1340) : 650
+    const pace = cinema ? ({ 1: 1760, 3: 1940, 4: 1780, 5: 1640 }[leg] ?? 1340) : 650
     const duration =
       reduced.matches || instant ? 0 : Math.min(2650, pace * Math.sqrt(Math.abs(delta) / sectionY(1)))
     pending = false
@@ -330,13 +316,12 @@ async function initJourney() {
       } else {
         cancelFlight()
         sync()
-        if (auto) autoplay(i !== 6)
       }
     }
     if (cinema) move.step = frame
     else move.frame = requestAnimationFrame(frame)
   }
-  skip.onclick = () => go(flight?.i ?? current, false, true)
+  skip.onclick = () => go(flight?.i ?? current, true)
   for (const a of $$('[data-step]'))
     a.onclick = (ev) => {
       if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return
@@ -351,7 +336,6 @@ async function initJourney() {
   }
   $('#prev').onclick = () => step(-1)
   $('#next').onclick = scroll.onclick = () => step(1)
-  play.onclick = () => (auto ? stop() : autoplay(true))
   for (const type of ['wheel', 'touchstart']) addEventListener(type, stop, { passive: true })
   addEventListener('pointerdown', (e) => {
     if (!e.target.closest('.tour')) stop()
@@ -365,7 +349,7 @@ async function initJourney() {
       ev.preventDefault()
       if (direction) step(direction)
       else go(ev.key === 'Home' ? 0 : 6)
-    } else if (ev.key === 'Escape' && flight) go(flight.i, false, true)
+    } else if (ev.key === 'Escape' && flight) go(flight.i, true)
     else if (!['Tab', 'Shift'].includes(ev.key)) stop()
   })
   addEventListener(

@@ -85,13 +85,6 @@ svg.i {
   flex-shrink: 0;
   vertical-align: middle;
 }
-.i.play,
-.i.pause {
-  stroke: none;
-  fill: currentColor;
-  width: 42%;
-  height: 42%;
-}
 .i.theme {
   fill: currentColor;
   fill-rule: evenodd;
@@ -227,7 +220,6 @@ summary .i {
 }
 .circle:hover,
 .item:hover .circle,
-#play,
 .primary,
 .chip.chosen {
   background: var(--fg);
@@ -632,10 +624,6 @@ form.search svg.i.search {
 }
 .separator {
   display: none;
-}
-#play:hover {
-  background: #ff7044;
-  color: #071421;
 }
 .skip {
   position: absolute;
@@ -1426,12 +1414,12 @@ dialog img {
     background: linear-gradient(transparent, var(--bg) 26%);
     padding: 28px var(--pad) max(3.5svh, 15px);
   }
-  .arrows,
-  .scroll > span + span {
+  .tour .scroll {
     display: none;
   }
-  .scroll {
+  .arrows {
     margin-left: auto;
+    gap: 10px;
   }
   .meter {
     left: var(--pad);
@@ -1445,8 +1433,8 @@ dialog img {
   }
   .track {
     order: 4;
-    margin-left: 8vw;
-    width: 39vw;
+    margin-left: 5vw;
+    width: min(39vw, calc(83vw - 158px));
   }
   .track a {
     display: none;

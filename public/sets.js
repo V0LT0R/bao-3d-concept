@@ -146,46 +146,10 @@ function partition() {
   }
   return finish()
 }
-function cloud() {
-  const rand = random(78),
-    coords = [],
-    goals = []
-  for (let i = 0; i < 1400; i++) {
-    const a = rand() * Math.PI * 2,
-      r = 0.26 + rand() * 4.8
-    coords.push(r * Math.cos(a), r * Math.sin(a) * 0.58, (rand() - 0.5) * 4)
-    const v = new T.Vector3().setFromSphericalCoords(3.65, Math.acos(rand() * 2 - 1), rand() * Math.PI * 2)
-    goals.push(...v.toArray())
-  }
-  const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.Float32BufferAttribute(coords, 3))
-  geo.setAttribute('destination', new T.Float32BufferAttribute(goals, 3))
-  const mat = new T.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: T.AdditiveBlending,
-    uniforms: { phase: { value: 0 }, alpha: { value: 1 } },
-    vertexShader: `attribute vec3 destination;uniform float phase;void main(){
-      vec3 p=mix(position,destination,phase);
-      vec4 v=modelViewMatrix*vec4(p,1.);
-      gl_PointSize=clamp(21./max(.1,-v.z),1.,5.);
-      gl_Position=projectionMatrix*v;
-    }`,
-    fragmentShader: `uniform float alpha;void main(){
-      float a=1.-smoothstep(.08,.5,length(gl_PointCoord-.5));
-      gl_FragColor=vec4(.46,.84,1.,a*alpha);
-    }`,
-  })
-  const scene = new T.Scene()
-  scene.add(new T.Points(geo, mat))
-  return { scene, mat }
-}
-
 export function createSets() {
   return {
     sky: skyline(),
     avenue: avenue(),
     jamb: partition(),
-    cloud: cloud(),
   }
 }

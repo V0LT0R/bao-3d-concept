@@ -290,7 +290,7 @@ export function globe(scene, mask, lite) {
       if (image[4 * (y * 720 + Math.floor(x)) + 3] > 110) dots.push(coord(lat, x / 2 - 180))
     }
   }
-  points(earth, dots, 0x9cddff, lite ? 0.031 : 0.019, 0.82)
+  const land = points(earth, dots, 0x9cddff, lite ? 0.031 : 0.019, 0.82)
   const grid = []
   for (let i = -180; i < 180; i += 15) {
     for (let j = -180; j < 180; j += 4) {
@@ -300,11 +300,12 @@ export function globe(scene, mask, lite) {
   }
   lines(earth, grid, 0x609bc4, 0.22, true)
   const atmosphere = new T.ShaderMaterial({
+    uniforms: { fadeIn: { value: 1 } },
     transparent: true,
     blending: T.AdditiveBlending,
     depthWrite: false,
     vertexShader: `varying vec3 v;varying vec3 n;void main(){vec4 p=modelViewMatrix*vec4(position,1.);v=-p.xyz;n=normalMatrix*normal;gl_Position=projectionMatrix*p;}`,
-    fragmentShader: `varying vec3 v;varying vec3 n;void main(){float rim=1.-max(0.,dot(normalize(n),normalize(v)));gl_FragColor=vec4(.28,.7,1.,pow(rim,3.)*1.55);}`,
+    fragmentShader: `uniform float fadeIn;varying vec3 v;varying vec3 n;void main(){float rim=1.-max(0.,dot(normalize(n),normalize(v)));gl_FragColor=vec4(.28,.7,1.,pow(rim,3.)*1.55*fadeIn);}`,
   })
   mesh(earth, globe.geometry, atmosphere)
   const astana = new T.Object3D()
@@ -315,6 +316,8 @@ export function globe(scene, mask, lite) {
     view = new T.Vector3()
   return {
     root: earth,
+    land,
+    atmosphere,
     radius: R,
     astana,
     markerVisibility(camera, point) {
@@ -342,11 +345,14 @@ export function network(scene, lite, buttons) {
   const vertices = [],
     links = []
   for (let i = 0; i < (lite ? 190 : 320); i++) {
-    const x = (rand() - 0.5) * 8 + 3.2,
-      y = (rand() - 0.5) * 6,
-      z = (rand() - 0.5) * 3
+    // A shallow, twisting disc follows the illustrated web of papers.
+    const angle = rand() * tau,
+      radius = Math.sqrt(rand())
+    const x = 3.27 + Math.cos(angle) * radius * 4.36,
+      y = 0.14 + Math.sin(angle) * radius * 3.19 + 0.115 * (x - 3.27) + 0.33 * Math.sin(1.44 * x),
+      z = (rand() - 0.5) * (3.8 - 1.1 * radius) + 0.53 * radius * Math.sin(2 * angle)
     for (const [idx, q] of vertices.entries())
-      if ((q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2 < 1.52) links.push(idx, i)
+      if ((q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2 < (lite ? 1.54 : 1.26)) links.push(idx, i)
     vertices.push([x, y, z])
   }
   const particles = points(group, vertices, 0xb9e6ff, 0.026, 0.76)
@@ -357,9 +363,11 @@ export function network(scene, lite, buttons) {
     0.135,
     particles,
   )
+  const hubs = []
   for (const b of buttons) {
     const { x, y, topic } = b.dataset
     const p = [(x - 0.5) * 16, (0.5 - y) * 9, 0]
+    hubs.push(new T.Vector3(...p))
     mesh(scene, new T.SphereGeometry(0.188, 24, 16), steel(0x70afdf), ...p)
     for (const a of buttons) {
       if (a === b) break
@@ -367,10 +375,11 @@ export function network(scene, lite, buttons) {
         lines(scene, [p, [(a.dataset.x - 0.5) * 16, (0.5 - a.dataset.y) * 9, 0]], 0x97d6ff, 0.64)
     }
   }
-  return (enter, exit, time, ray) => {
+  function animate(enter, exit, time, ray) {
     group.rotation.x = Math.sin(time * 0.3) * 0.06 + enter * 0.43 + exit * 0.44
     group.rotation.y = Math.sin(time * 0.19) * 0.07 + exit * 0.25
     group.position.y = 0.08 * Math.sin(time * 0.48) + exit * 0.9
     repel(ray, time)
   }
+  return { animate, particles, links, hubs }
 }

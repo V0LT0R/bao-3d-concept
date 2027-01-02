@@ -3,6 +3,7 @@ import { sensor, globe, network, random } from './models.js'
 import { createSets } from './sets.js'
 import { flight, ease, entrance } from './flight.js'
 import { campus } from './campus.js'
+import { constellation } from './constellation.js'
 import { residence } from './residence.js'
 import { watchPointer } from './hover.js'
 import { globeControl } from './globe-control.js'
@@ -389,7 +390,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   const pointer = watchPointer(canvas)
   const order = sections.map((section) => Number(section.dataset.index))
   const sets = createSets()
-  const stages = [sets.sky.scene, sets.avenue, sets.jamb, sets.cloud.scene]
+  const stages = [sets.sky.scene, sets.avenue, sets.jamb]
   const thread = filament(overlay, order),
     cache = new Map(),
     pending = new Map()
@@ -424,6 +425,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   }
   function dispose(scene) {
     scene.userData.control?.dispose()
+    if (scene.userData.lights) dispose(scene.userData.lights.scene)
     for (const layer of Object.values(scene.userData.residence ?? {})) dispose(layer)
     if (scene.userData.campus) {
       dispose(scene.userData.campus.frame)
@@ -457,8 +459,11 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     }
     if (i === 5) scene.userData.residence = residence(...textures)
     let animate, earth
-    if (i === 4) animate = network(scene, lite, [...sections[slot].querySelectorAll('.pin.node')])
-    else if (i === 2) animate = sensor(scene)
+    if (i === 4) {
+      const graph = network(scene, lite, [...sections[slot].querySelectorAll('.pin.node')])
+      animate = graph.animate
+      scene.userData.lights = constellation(graph, lite)
+    } else if (i === 2) animate = sensor(scene)
     else if (i === 6) {
       earth = globe(scene, img, lite)
       stars(scene, lite)
@@ -473,6 +478,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     const layers = rooms
       ? [scene, rooms.hall, rooms.frame]
       : [scene, ...Object.values(scene.userData.residence ?? {})]
+    if (scene.userData.lights) layers.push(scene.userData.lights.scene)
     for (const layer of layers) {
       layer.traverse((o) => {
         const tex = o.material?.uniforms?.plate?.value
@@ -481,7 +487,16 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       renderer.compileAsync(layer, camera).catch(() => {})
     }
     if (earth) scene.userData.control = globeControl(sections[slot].querySelector('.spots'), earth)
-    cache.set(slot, { scene, earth, pin: sections[slot].querySelector('.city'), animate, materials })
+    cache.set(slot, {
+      scene,
+      earth,
+      map: i === 3 ? img : null,
+      pin: sections[slot].querySelector('.city'),
+      animate,
+      materials,
+    })
+    // Decoding order is arbitrary, including when starting from a deep link.
+    cache.get(5)?.scene.userData.lights.connect(cache.get(4)?.map, cache.get(6)?.earth)
     dirty = true
   }
   function load(i) {
@@ -516,7 +531,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
   function renderScene(slot, pose, time) {
     const world = cache.get(slot)
     const { alpha, edge = 0, portal = 0 } = pose
-    if (!world || alpha <= 0) return
+    if (!world || (alpha <= 0 && !world.earth && !world.scene.userData.lights)) return
     const { animate, scene, earth, pin, materials } = world
     aim(pose)
     const enter = ease(0, 0.88, slot - position),
@@ -525,6 +540,7 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       const control = scene.userData.control
       control.place(camera, position > 5.83)
       earth.animate(enter, control.step(time), tilt)
+      earth.atmosphere.uniforms.fadeIn.value = alpha
       visibility = earth.markerVisibility(camera, astana)
       astana.project(camera)
       pin.style.opacity = visibility
@@ -532,6 +548,11 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       pin.style.top = Math.max(110, (H * (1 - astana.y)) / 2) + 'px'
     } else if (animate)
       animate(enter, exit, time, Math.abs(position - slot) < 0.13 ? pointer.ray(camera) : null)
+    if (alpha <= 0) {
+      // Keep the endpoints current while only the moving points are visible.
+      scene.updateMatrixWorld()
+      return
+    }
     for (const [m, [opacity, transparent]] of materials) {
       if (m.uniforms?.fade) {
         m.uniforms.fade.value = alpha * (pose.backdrop ?? 1)
@@ -620,10 +641,13 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
     drawTo()
     if (path.street) props(sets.avenue, path.street)
     drawFrom()
-    if (path.dust) {
-      sets.cloud.mat.uniforms.phase.value = path.dust.phase
-      sets.cloud.scene.rotation.y = t * 1.37
-      props(sets.cloud.scene, path.dust)
+    if (path.lights) {
+      const lights = cache.get(5).scene.userData.lights
+      if (path.lights.alpha > 0) {
+        lights.move(path, cache.get(6)?.earth, canvas.height)
+        renderer.render(lights.scene, camera)
+      }
+      return path
     }
   }
   function draw(now) {
@@ -676,6 +700,28 @@ export async function createJourney(canvas, overlay, sections, lost, advance) {
       guide = {
         x: 0.5 + 0.5 * lens[0] * lerp(wx, ((0.731 - 0.5) * 16 - to.x) / to.z, street),
         y: 0.5 - 0.5 * lens[5] * lerp(wy, ((0.5 - 0.334) * 9 - to.y) / to.z, street),
+      }
+    }
+    if (crossing?.lights) {
+      // Tie the travelling light to the bend of the Esil, the main paper
+      // node and the projected Astana marker rather than to the viewport.
+      const {
+        from,
+        to,
+        lights: { orbit },
+      } = crossing
+      const lens = camera.projectionMatrix.elements
+      const start = rails[orbit ? 4 : 3][8]
+      const node = rails[4][8]
+      const k = orbit ? ease(0.15, 0.84, t) : ease(0.19, 0.766, t)
+      const x = (v, pose) => (lens[0] * ((v[0] - 0.5) * 16 - pose.x)) / pose.z
+      const y = (v, pose) => (lens[5] * ((0.5 - v[1]) * 9 - pose.y)) / pose.z
+      guide = {
+        x: 0.5 + 0.5 * lerp(x(start, from), orbit ? astana.x : x(node, to), k),
+        y:
+          0.5 -
+          0.5 * lerp(y(start, from), orbit ? astana.y : y(node, to), k) -
+          4 * k * (1 - k) * (orbit ? 0.07 : 0.088),
       }
     }
     thread.draw(position, now * 0.001, i === 5 && cache.has(6) ? astana : null, visibility, guide)
